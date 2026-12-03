@@ -12573,6 +12573,15 @@ class MonoblokApp:
 
     def on_closing(self):
         """Dastur yopilganda"""
+        # «Ochiqman» belgisini ENG AVVAL olib tashlaymiz. Aks holda u yana bir
+        # necha soniya yangi turadi va registratsiyadagi «Natija chiqarish»
+        # yopiq dasturni ochiq deb hech narsa ochmas edi (2026-12-03).
+        try:
+            import natija_chaqiruv as _nc
+            if hasattr(_nc, "yurishni_ochir"):
+                _nc.yurishni_ochir()
+        except Exception:
+            pass
         # OneDrive nazoratchisini to'xtatish
         try:
             if getattr(self, "onedrive_watcher", None):
@@ -13194,13 +13203,37 @@ class MonoblokApp:
 
         # Yo'riqnoma
         ttk.Label(search_win,
-                  text="💡 Bir marta bosish → tanlash  |  Ikki marta bosish → yuklash  |  "
+                  text="💡 Bir marta bosish → tanlash  |  Ikki marta bosish / Enter → yuklash  |  "
+                       "O'ng tugma → amallar  |  "
                        "📋 Tarixni ko'rish → barcha tashriflarni birga ko'rsatish  |  "
                        "📊 Statistikada tahlilga 2x bosish → o'sha tahlil bemorlari",
                   foreground="gray").pack(side=tk.BOTTOM, pady=3, before=action_frame)  # eng pastda
 
         # Double-click event
         self.search_results_tree.bind("<Double-1>", self.on_search_result_double_click)
+        # Enter — 2x bosish bilan bir xil; o'ng tugma — amallar menyusi
+        # (egasi talabi, 2026-12-03: registratsiyadagi qidiruv bilan bir xil).
+        self.search_results_tree.bind("<Return>", self.on_search_result_double_click)
+        self.search_results_tree.bind("<KP_Enter>", self.on_search_result_double_click)
+        _qator_menyu = tk.Menu(search_win, tearoff=0)
+        _qator_menyu.add_command(label="🖨 Natijasini ochish  (Enter / 2x bosish)",
+                                 command=lambda: self.on_search_result_double_click(None))
+        _qator_menyu.add_command(label="📋 Tarixni ko'rish (barcha tashriflari)",
+                                 command=self._on_view_history_btn)
+
+        def _qator_menyu_och(event):
+            tree = self.search_results_tree
+            item = tree.identify_row(event.y)
+            if not item:
+                return
+            tree.selection_set(item)
+            tree.focus(item)
+            try:
+                _qator_menyu.tk_popup(event.x_root, event.y_root)
+            finally:
+                _qator_menyu.grab_release()
+
+        self.search_results_tree.bind("<Button-3>", _qator_menyu_och)
         # search_win ni saqlash (Tarixni ko'rish tugmasi uchun)
         self._search_win = search_win
 
@@ -14737,6 +14770,11 @@ class MonoblokApp:
             self._natija_soro_korilgan = vaqt
             if sid:
                 print(f"[CHAQIRUV] Registratsiyadan so'rov: {sid}")
+                # «Oldim» — bemorni ochishdan OLDIN (ochish bir necha soniya
+                # olishi mumkin). Tasdiq bo'lmasa registratsiya 2 soniyadan
+                # keyin dasturni qayta ochadi (2026-12-03 tuzatishi).
+                if hasattr(_nc, "qabul_belgila"):
+                    _nc.qabul_belgila(vaqt)
                 self._oynani_oldinga()
                 self.process_barcode(sid)
         except Exception as e:

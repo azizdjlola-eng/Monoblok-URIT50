@@ -19,9 +19,19 @@ NEGA FAYL ORQALI (port/soket emas):
 Umumiy joy `db_config.txt` bilan bir xil: %ProgramData%\AzizMedLine.
 
 ISHLASH TARTIBI:
-  registratsiya:  soro_yoz(sample_id)  →  yurib_turibdimi() ? (hech narsa) : dasturni ochadi
-  monoblok:       har soniyada soro_oqi() — yangi so'rov bo'lsa bemorni ochadi
-                  va har 5 soniyada yurishni_belgila() (tirikman deb bildiradi)
+  registratsiya:  vaqt = soro_yoz(sample_id)
+                  yurib_turibdimi() ? 2 soniya kutib qabul_qilindimi(vaqt) : dasturni ochadi
+                  (tasdiq kelmasa ham dasturni ochadi)
+  monoblok:       har 0,3 soniyada yurishni_belgila() + soro_oqi() — yangi so'rov
+                  bo'lsa qabul_belgila(vaqt) va bemorni ochadi;
+                  yopilishda yurishni_ochir()
+
+⚠️ 2026-12-03 NOSOZLIK (egasi skrinshoti): Natija oynasi X bilan yopilgach
+«ochiqman» belgisi 20 soniya yangi bo'lib turardi. Hamshira chop etib, yopib,
+keyingi bemorni bossa — registratsiya «dastur ochiq» deb faqat yashil xabar
+chiqarardi, oyna esa OCHILMASDI. Endi: (1) yopilishda belgi o'chiriladi,
+(2) muddat 5 soniya, (3) eng muhimi — registratsiya belgiga ishonmaydi,
+Natija so'rovni OLGANINI tasdiqlashini kutadi; tasdiq bo'lmasa o'zi ochadi.
 """
 
 import json
@@ -34,7 +44,12 @@ import time
 SORO_MUDDAT = 90
 
 # Monoblok tirikligi shu muddat ichida belgilansa — ishlab turibdi deymiz.
-YURISH_MUDDAT = 20
+# Belgi har 0,3 soniyada yoziladi; 5 soniya — og'ir so'rov paytida ham yetadi.
+# (Ilgari 20 edi — yopilgan dastur 20 soniya "ochiq" ko'rinib turardi.)
+YURISH_MUDDAT = 5
+
+# Registratsiya Natija dasturidan "so'rovni oldim" tasdig'ini shuncha kutadi.
+QABUL_KUTISH_MS = 2000
 
 
 def _papka() -> str:
@@ -52,17 +67,74 @@ def _yurish_yoli() -> str:
     return os.path.join(_papka(), "natija_yurib_turibdi.txt")
 
 
+def _qabul_yoli() -> str:
+    return os.path.join(_papka(), "natija_soro_qabul.txt")
+
+
 # ─────────────────────────── registratsiya tomoni ────────────────────────────
 
-def soro_yoz(sample_id: str) -> bool:
-    """Natija oynasida shu bemorni ochishni so'raydi."""
+def soro_yoz(sample_id: str) -> float:
+    """Natija oynasida shu bemorni ochishni so'raydi.
+
+    So'rov vaqtini qaytaradi (tasdiqni tekshirish uchun), yozilmasa 0.0.
+    (0.0 ham, vaqt ham `if` da avvalgi True/False kabi ishlaydi.)"""
     sample_id = str(sample_id or "").strip()
     if not sample_id:
-        return False
+        return 0.0
+    vaqt = time.time()
     try:
         with open(_soro_yoli(), "w", encoding="utf-8") as f:
-            json.dump({"sample_id": sample_id, "vaqt": time.time()}, f)
-        return True
+            json.dump({"sample_id": sample_id, "vaqt": vaqt}, f)
+        return vaqt
+    except Exception:
+        return 0.0
+
+
+NATIJA_OYNA_SARLAVHA = "AzizMedLine LIMS - Monoblok"
+
+
+def oyna_korinadimi() -> bool:
+    """Natija dasturining asosiy oynasi ekranda (yoki yig'ilgan holda) bormi.
+
+    Tasdiq kelmaganda ikkinchi nusxani ochish-ochmaslikni hal qiladi: oyna
+    bor bo'lsa — dastur band (yoki eski versiya, tasdiq yozmaydi); u
+    so'rovni baribir o'qiydi (so'rov SORO_MUDDAT davomida kuchda), shuning
+    uchun ikkinchi nusxa OCHILMAYDI. Oyna yo'q bo'lsa — dastur yopilgan
+    yoki ko'rinmas holda qolib ketgan: yangisini ochish kerak."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        topildi = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _har_biri(hwnd, _lp):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value.startswith(NATIJA_OYNA_SARLAVHA):
+                topildi.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(_har_biri, 0)
+        return bool(topildi)
+    except Exception:
+        return False
+
+
+def qabul_qilindimi(vaqt: float) -> bool:
+    """Natija dasturi shu `vaqt` dagi so'rovni olganini tasdiqladimi."""
+    if not vaqt:
+        return False
+    try:
+        with open(_qabul_yoli(), "r", encoding="utf-8") as f:
+            qabul = float((f.read() or "0").strip())
+        return qabul >= vaqt
     except Exception:
         return False
 
@@ -84,6 +156,26 @@ def yurishni_belgila():
     try:
         with open(_yurish_yoli(), "w", encoding="utf-8") as f:
             f.write(str(time.time()))
+    except Exception:
+        pass
+
+
+def yurishni_ochir():
+    """Dastur yopilmoqda — «ochiqman» belgisini darhol olib tashlaydi.
+
+    Aks holda belgi YURISH_MUDDAT davomida yangi ko'rinib, registratsiya
+    yopiq dasturni ochiq deb o'ylardi (2026-12-03 nosozligi)."""
+    try:
+        os.remove(_yurish_yoli())
+    except Exception:
+        pass
+
+
+def qabul_belgila(vaqt: float):
+    """«So'rovni oldim» — registratsiya shunda dasturni qayta ochmaydi."""
+    try:
+        with open(_qabul_yoli(), "w", encoding="utf-8") as f:
+            f.write(repr(float(vaqt)))
     except Exception:
         pass
 
