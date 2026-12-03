@@ -12753,8 +12753,21 @@ class MonoblokApp:
         )
         self.patient_info.pack(fill=tk.BOTH, expand=True)
 
+        # Balandlik MATNGA qarab o'zgaradi (egasi talabi, 2026-12-03): ilgari
+        # 17 qatorga qotirilgan edi — filial belgisi, bemor holati, tahlil
+        # sanalari qo'shilganda pastki qismi ko'rinmay qolardi. Endi panel
+        # pastga qarab uzayadi, «Oldingi tashriflar» qisqaradi (lekin unga
+        # kamida bir necha qator joy qoladi; sig'masa — aylantirish paneli).
+        # Matnga 5 ta joydan yoziladi — har birini o'zgartirmaslik uchun
+        # Text'ning <<Modified>> hodisasini tinglaymiz.
+        self._bemor_panel = parent
+        self._bemor_info_kutilmoqda = False
+        self.patient_info.bind("<<Modified>>", self._bemor_info_ozgardi)
+        parent.bind("<Configure>", lambda e: self._bemor_info_moslash_rejala(), add="+")
+
         # Tahrirlash tugmasi
         edit_frame = ttk.Frame(parent)
+        self._bemor_edit_frame = edit_frame
         edit_frame.pack(fill=tk.X, pady=3)
         self.tahrirlash_btn = tk.Button(
             edit_frame, text="✏ Tahrirlash",
@@ -12806,7 +12819,61 @@ class MonoblokApp:
         )
         # pastga qotirilgan: noutbukda «Oldingi tashriflar» jadvali qisqaradi, tugma qoladi
         self.tarix_btn.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 2), before=hist_frame)
-    
+
+    # «Oldingi tashriflar» uchun doim qoladigan joy (sarlavha + ~3 qator + izoh)
+    BEMOR_INFO_TARIX_MIN_PX = 150
+    BEMOR_INFO_MIN_QATOR = 8
+
+    def _bemor_info_ozgardi(self, event=None):
+        try:
+            self.patient_info.edit_modified(False)   # keyingi o'zgarish ham hodisa bersin
+        except Exception:
+            pass
+        self._bemor_info_moslash_rejala()
+
+    def _bemor_info_moslash_rejala(self):
+        """Bir nechta yozuvni bitta moslashga yig'adi (har insert uchun emas)."""
+        if getattr(self, "_bemor_info_kutilmoqda", False):
+            return
+        self._bemor_info_kutilmoqda = True
+        try:
+            self.root.after_idle(self._bemor_info_moslash)
+        except Exception:
+            self._bemor_info_kutilmoqda = False
+
+    def _bemor_info_moslash(self):
+        """Bemor ma'lumotlari matni balandligini mazmuniga moslaydi."""
+        self._bemor_info_kutilmoqda = False
+        try:
+            t = self.patient_info
+            t.update_idletasks()
+            # Mazmunning haqiqiy balandligi (piksel) — turli shriftlar (filial
+            # belgisi 11 bold, sanalar 9) va so'z o'ralishi hisobga olinadi.
+            # "update" — Tk qator balandligini kechiktirib hisoblaydi; usiz
+            # o'lcham eskirgan bo'lib, matn 88% gina sig'ardi (sinovda topildi).
+            px = t.count("1.0", "end", "update", "ypixels")
+            if isinstance(px, (tuple, list)):
+                px = px[0] if px else 0
+            px = int(px or 0)
+            import tkinter.font as _tkf
+            qator_px = max(1, _tkf.Font(font=t.cget("font")).metrics("linespace"))
+            kerak = -(-px // qator_px) + 1                       # yuqoriga yaxlitlash + zaxira
+
+            # Ko'pi bilan: panel balandligidan Tahrirlash, Tarixni ko'rish va
+            # «Oldingi tashriflar» uchun minimal joy chiqarilgandagi qism.
+            panel_h = self._bemor_panel.winfo_height()
+            if panel_h <= 1:
+                return                                           # hali chizilmagan
+            band = (self._bemor_edit_frame.winfo_reqheight()
+                    + self.tarix_btn.winfo_reqheight()
+                    + self.BEMOR_INFO_TARIX_MIN_PX + 40)         # padding/ramkalar
+            eng_kop = max(self.BEMOR_INFO_MIN_QATOR, (panel_h - band) // qator_px)
+            yangi = max(self.BEMOR_INFO_MIN_QATOR, min(kerak, eng_kop))
+            if int(t.cget("height")) != yangi:
+                t.configure(height=yangi)
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] Bemor ma'lumotlari balandligi: {e}")
+
     def create_tests_panel(self, parent):
         """Tahlillar ro'yxati paneli"""
         # Treeview yaratish - yangi struktura: №, Tahlil nomi, Status, Natija, Norma
