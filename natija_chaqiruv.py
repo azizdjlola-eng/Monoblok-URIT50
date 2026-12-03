@@ -90,7 +90,10 @@ def soro_yoz(sample_id: str) -> float:
         return 0.0
 
 
-NATIJA_OYNA_SARLAVHA = "AzizMedLine LIMS - Monoblok"
+# Faqat BREND qismi: kirill yozuvida (ui_til) «Monoblok Dastur» tarjima
+# qilinadi, brend esa yo'q. Bu boshlanma faqat Natija dasturida bor
+# («AzizMedLine LIMS - Monoblok Dastur» / «… - Xatolik»).
+NATIJA_OYNA_SARLAVHA = "AzizMedLine LIMS - "
 
 
 def oyna_korinadimi() -> bool:
