@@ -777,7 +777,7 @@ def open_window(parent=None, on_import_callback=None):
             return
         sel = ptree.selection()
         if not sel:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         vals = ptree.item(sel[0], 'values')
         if not vals or len(vals) < 2:
@@ -1074,7 +1074,7 @@ def open_window(parent=None, on_import_callback=None):
     def open_retest_dialog():
         sid, pinfo = _get_selected_patient()
         if not pinfo:
-            messagebox.showwarning("Qayta o'lchov", "Avval bemorni tanlang.", parent=window)
+            _eslatma("Qayta o'lchov", "Avval bemorni tanlang.", parent=window)
             return
         barcode = (pinfo.get('sample_id') or '').strip()
         if not barcode or '|' in sid:
@@ -1595,7 +1595,7 @@ def show_patient_results(ptree, rtree, event, patients_data):
 def save_patient_to_db(ptree, status_var, patients_data):
     sel = ptree.selection()
     if not sel:
-        messagebox.showwarning("Diqqat", "Avval bemorni tanlang")
+        _eslatma("Diqqat", "Avval bemorni tanlang")
         return
     vals = ptree.item(sel[0], 'values')
     sid  = str(vals[1]) if vals and len(vals) > 1 else ''

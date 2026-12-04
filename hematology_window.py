@@ -831,7 +831,7 @@ def open_window(parent=None, on_import_callback=None):
             return
         sel = patient_tree.selection()
         if not sel:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         sample_id = _row_key(patient_tree, sel[0])
         if not sample_id or sample_id not in patients_data:
@@ -885,7 +885,7 @@ def open_window(parent=None, on_import_callback=None):
         """Tanlangan bemorni qaytarish: (sample_id, patient_info) yoki (None, None)"""
         sel = patient_tree.selection()
         if not sel:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return None, None
         sample_id = _row_key(patient_tree, sel[0])
         if not sample_id or sample_id not in patients_data:
@@ -1847,7 +1847,7 @@ def save_patient_to_db(patient_tree, status_var, patients_data):
     """Tanlangan bemorni bazaga saqlash"""
     selection = patient_tree.selection()
     if not selection:
-        messagebox.showwarning("Diqqat", "Avval bemorni tanlang")
+        _eslatma("Diqqat", "Avval bemorni tanlang")
         return
     
     item = selection[0]

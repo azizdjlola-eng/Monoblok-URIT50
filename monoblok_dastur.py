@@ -9769,7 +9769,7 @@ class TahlilKiritishOynasi:
     def save_or_update(self):
         """UNIVERSAL CRUD: CREATE yoki UPDATE"""
         if not self.guruh_var.get() or self.guruh_var.get().strip() == "":
-            messagebox.showwarning("Diqqat", "Avval Kategoriya (Guruh) ni tanlang!")
+            _eslatma("Diqqat", "Avval Kategoriya (Guruh) ni tanlang!")
             return
         
         if not self.tahlil_nomi_var.get().strip():
@@ -10009,7 +10009,7 @@ class TahlilKiritishOynasi:
     def delete_tahlil(self):
         """DELETE: Tahlilni o'chirish"""
         if not self.current_tahlil_id:
-            messagebox.showwarning("Diqqat", "Avval tahlilni tanlang!")
+            _eslatma("Diqqat", "Avval tahlilni tanlang!")
             return
         
         tahlil_nomi = self.tahlil_nomi_var.get().strip()
@@ -10857,7 +10857,7 @@ class BirliklarOynasi:
         """Birlikni o'chirish"""
         selection = self.listbox.curselection()
         if not selection:
-            messagebox.showwarning("Diqqat", "Birlikni tanlang!")
+            _eslatma("Diqqat", "Birlikni tanlang!")
             return
         
         birlik = self.listbox.get(selection[0])
@@ -15457,7 +15457,7 @@ Sana: {_sana_fmt}"""
                 dlg.destroy()
                 self.show_patient_all_history(bemor_id)
             else:
-                messagebox.showwarning(
+                _eslatma(
                     "Diqqat",
                     "Kamida bitta bemorni belgilang (☑) yoki tanlang!",
                     parent=dlg)
@@ -15466,7 +15466,7 @@ Sana: {_sana_fmt}"""
             """Belgilangan bemorlar tarixini birlashtirib ko'rish."""
             checked_ids = [int(iid) for iid, v in _checked.items() if v]
             if not checked_ids:
-                messagebox.showwarning(
+                _eslatma(
                     "Diqqat", "Avval bemorlarni ☑ bilan belgilang!", parent=dlg)
                 return
             dlg.destroy()
@@ -15504,7 +15504,7 @@ Sana: {_sana_fmt}"""
             """Belgilangan bemorlarni BITTA bemorga birlashtirish (admin paroli bilan)."""
             checked = [c for c in candidates if _checked.get(str(c['id']))]
             if len(checked) < 2:
-                messagebox.showwarning(
+                _eslatma(
                     "Diqqat", "Birlashtirish uchun kamida 2 ta bemorni ☑ bilan belgilang!",
                     parent=dlg)
                 return
@@ -15723,7 +15723,7 @@ Sana: {_sana_fmt}"""
         def _bekor():
             sel = tv.selection()
             if not sel:
-                messagebox.showwarning("Diqqat", "Ro'yxatdan birlashtirishni tanlang.", parent=d)
+                _eslatma("Diqqat", "Ro'yxatdan birlashtirishni tanlang.", parent=d)
                 return
             if tv.item(sel[0], 'values')[-1] != "faol":
                 _eslatma("Ma'lumot", "Bu allaqachon bekor qilingan.", parent=d)
@@ -15770,7 +15770,7 @@ Sana: {_sana_fmt}"""
         """Qidiruv oynasidagi 'Tarixni ko'rish' tugmasi bosilganda."""
         sel = self.search_results_tree.selection()
         if not sel:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!", parent=self._search_win)
+            _eslatma("Diqqat", "Avval bemorni tanlang!", parent=self._search_win)
             return
         # Bemor ID jadvalda ko'rsatilmaydi (faqat shtrix-kod) — meta dan olinadi
         meta = getattr(self, "_search_row_meta", {}).get(sel[0]) or {}
@@ -17124,7 +17124,7 @@ Sana: {_sana_fmt}"""
         """Siydik blankasini ochish"""
         selection = self.siydik_tree.selection()
         if not selection:
-            messagebox.showwarning("Diqqat", "Avval blankani tanlang")
+            _eslatma("Diqqat", "Avval blankani tanlang")
             return
         
         item = self.siydik_tree.item(selection[0])
@@ -17242,7 +17242,7 @@ Sana: {_sana_fmt}"""
     def show_result_input_popup(self, event=None):
         """Natija kiritish popup oynasini ko'rsatish"""
         if not self.current_order_id:
-            messagebox.showwarning("Ogohlantirish", "Avval buyurtma tanlang!")
+            _eslatma("Ogohlantirish", "Avval buyurtma tanlang!")
             return
         
         selection = self.tests_tree.selection()
@@ -24129,7 +24129,7 @@ Sana: {_sana_fmt}"""
     def open_result_input(self):
         """Natija kiritish oynasini ochish"""
         if not self.current_order_id:
-            messagebox.showwarning("Ogohlantirish", "Avval buyurtma tanlang!")
+            _eslatma("Ogohlantirish", "Avval buyurtma tanlang!")
             return
         
         result_window = tk.Toplevel(self.root)
@@ -25188,7 +25188,7 @@ Sana: {_sana_fmt}"""
             if target == PRINTER_DEFAULT_LABEL:
                 target = _sys_default
             if not target:
-                messagebox.showwarning("Printer", "Printer tanlanmagan.", parent=dialog)
+                _eslatma("Printer", "Printer tanlanmagan.", parent=dialog)
                 return
             # win32ui GDI orqali AYNAN tanlangan printerga yuboramiz.
             # (ShellExecute "print" verbi /d parametrini e'tiborsiz qoldirib,

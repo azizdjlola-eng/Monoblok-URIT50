@@ -414,7 +414,7 @@ def open_window(parent=None, on_import_callback=None):
             return
         sel = patient_tree.selection()
         if not sel:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         sno = sel[0]   # iid = fayl nomi (unikal kalit)
         if sno not in all_samples:
@@ -546,7 +546,7 @@ def open_window(parent=None, on_import_callback=None):
     def _delete_patient():
         sno, sdata = _get_selected_patient()
         if not sdata:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         fp = sdata.get('file_path', '')
         if not fp or not os.path.exists(fp):
@@ -577,7 +577,7 @@ def open_window(parent=None, on_import_callback=None):
     def _edit_patient():
         sno, sdata = _get_selected_patient()
         if not sdata:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         fp = sdata.get('file_path', '')
         if not fp or not os.path.exists(fp):
@@ -626,7 +626,7 @@ def open_window(parent=None, on_import_callback=None):
     def _save_to_txt():
         sno, sdata = _get_selected_patient()
         if not sdata:
-            messagebox.showwarning("Diqqat", "Avval bemorni tanlang!")
+            _eslatma("Diqqat", "Avval bemorni tanlang!")
             return
         fp = sdata.get('file_path', '')
         if not fp or not os.path.exists(fp):
