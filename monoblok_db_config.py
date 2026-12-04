@@ -304,10 +304,86 @@ def get_analyzer(name: str) -> dict:
     return load_config().get(name, json.loads(json.dumps(DEFAULT_CONFIG.get(name, {}))))
 
 
+_LOKAL_HOSTLAR = ("127.0.0.1", "localhost", "::1", "")
+
+
+def _bir_server(h1: str, h2: str) -> bool:
+    """Ikki host bitta MySQL serverimi (127.0.0.1 = localhost = shu kompyuter IP)."""
+    h1, h2 = (h1 or "").strip().lower(), (h2 or "").strip().lower()
+    if h1 == h2:
+        return True
+    lokal = set(_LOKAL_HOSTLAR)
+    try:
+        import socket
+        lokal.add(socket.gethostname().lower())
+        lokal.update(ip for ip in socket.gethostbyname_ex(socket.gethostname())[2])
+    except Exception:
+        pass
+    return h1 in lokal and h2 in lokal
+
+
+def _ulanish_xato_kodi(db: dict):
+    """None — ulandi; aks holda MySQL errno (yoki -1)."""
+    try:
+        import mysql.connector
+        c = mysql.connector.connect(host=db.get("host"), user=db.get("user"), password=db.get("password", ""),
+                                    database=db.get("database"), port=int(db.get("port") or 3306),
+                                    use_pure=True, ssl_disabled=True, connection_timeout=3)
+        c.close()
+        return None
+    except Exception as e:
+        return getattr(e, "errno", None) or -1
+
+
+def _umumiyga_moslash(cfg: dict) -> None:
+    """
+    Natija paroli eskirgan bo'lsa — umumiy db_config.txt dagi (Registratsiya
+    ishlatadigan) ulanishga o'tadi.
+
+    analizator_config.json dagi baza faqat BIRINCHI ishga tushishda umumiy
+    sozlamadan nusxalanadi. Natija Baza ustasidan OLDIN ochilgan bo'lsa, eski
+    standart parol qoladi; Baza ustasi keyin tasodifiy parol qo'yadi va Natija
+    «1045 Access denied» bilan bazaga ulanmay qoladi (Muslima Med monobloki,
+    2026-11-29). Foydalanuvchi tasodifiy parolni bilmaydi — o'zi tuzata olmaydi.
+
+    Faqat: ikkalasi BITTA serverga qaraydi, Natija ulanishi aynan 1045 (parol)
+    beradi va umumiy sozlama haqiqatan ulanadi. Natija ataylab boshqa serverga
+    sozlangan bo'lsa yoki server shunchaki o'chiq bo'lsa — hech narsa o'zgarmaydi.
+    """
+    try:
+        db = cfg.get("database") or {}
+        umumiy = _umumiy_db()
+        if not umumiy or not _bir_server(db.get("host"), umumiy["host"]):
+            return
+        kalitlar = ("user", "password", "database", "port")
+        if all(str(db.get(k)) == str(umumiy.get(k)) for k in kalitlar):
+            return
+        if _ulanish_xato_kodi(db) != 1045:
+            return
+        if _ulanish_xato_kodi(umumiy) is not None:
+            return
+        yangi = dict(db)
+        yangi.update({k: umumiy[k] for k in kalitlar})
+        cfg["database"] = yangi
+        save_config(cfg)
+        print(f"[baza] Natija paroli eskirgan edi (1045) — umumiy db_config.txt ga o'tildi "
+              f"({umumiy['user']}@{db.get('host')})")
+        try:
+            import xizmat_jurnali
+            xizmat_jurnali.hodisa_yoz("natija_baza", "Natija bazasi", "avto tuzatish",
+                                      sabab="Natija paroli eskirgan (1045) — umumiy db_config.txt olindi",
+                                      kim="avto", natija="bajarildi")
+        except Exception:
+            pass
+    except Exception as e:
+        print(f"[ma'lumot] umumiy sozlamaga moslab bo'lmadi: {e}")
+
+
 # ---------------------------------------------------------------------------
 # Modul yuklanganda — config o'qiladi
 # ---------------------------------------------------------------------------
 CONFIG = load_config()
+_umumiyga_moslash(CONFIG)
 
 # Backward-compatible: eski kodlar `from monoblok_db_config import DB_CONFIG`
 # ko'rinishida ishlatadi. Bu dict — yagona obyekt sifatida saqlanadi.
