@@ -6,6 +6,12 @@ Canvas-based table: per-cell coloring, 1520x790
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox
+# Bloklamaydigan xabar (oyna_xabar.py, 2026-12-04 docs/XABAR_OYNALARI_TAHLIL.md)
+try:
+    from oyna_xabar import xabar as _xabar, eslatma as _eslatma
+except Exception:
+    _xabar = messagebox.showinfo
+    _eslatma = messagebox.showwarning
 from datetime import datetime, date
 import glob
 import re
@@ -628,11 +634,11 @@ def open_window(parent=None, on_import_callback=None):
             return
         ev = edited_values.get(sno, {})
         if not ev:
-            messagebox.showinfo("Ma'lumot", "O'zgartirilgan qiymat yo'q.")
+            _eslatma("Ma'lumot", "O'zgartirilgan qiymat yo'q.")
             return
         if _rewrite_urit_txt(fp, edited_vals=ev):
             status_var.set(f"Saqlandi: {os.path.basename(fp)}")
-            messagebox.showinfo("Muvaffaqiyat", "O'zgarishlar TXT faylga saqlandi!")
+            _xabar("Muvaffaqiyat", "O'zgarishlar TXT faylga saqlandi!")
             window.lift()
             window.focus_force()
 
@@ -771,7 +777,7 @@ def refresh_samples(patient_tree, status_var, date_from_var, date_to_var, all_sa
     files = load_raw_files(df or None, dt or None)
     if not files:
         status_var.set("Fayllar topilmadi")
-        messagebox.showinfo("Ma'lumot",
+        _eslatma("Ma'lumot",
                             "URIT-50 RAW fayllari topilmadi.\nPapka: " + URIT_RAW_PATH)
         return
 
@@ -806,7 +812,7 @@ def refresh(table, status_var, date_from_var, date_to_var):
     files = load_raw_files(df or None, dt or None)
     if not files:
         status_var.set("Fayllar topilmadi")
-        messagebox.showinfo("Ma'lumot",
+        _eslatma("Ma'lumot",
                             "URIT-50 RAW fayllari topilmadi.\nPapka: "+URIT_RAW_PATH)
         return
 

@@ -17,6 +17,12 @@ import os
 import json
 import tkinter as tk
 from tkinter import ttk, messagebox
+# Bloklamaydigan xabar (oyna_xabar.py, 2026-12-04 docs/XABAR_OYNALARI_TAHLIL.md)
+try:
+    from oyna_xabar import xabar as _xabar, eslatma as _eslatma
+except Exception:
+    _xabar = messagebox.showinfo
+    _eslatma = messagebox.showwarning
 from datetime import datetime, date, timedelta
 import glob
 import re
@@ -978,7 +984,7 @@ def open_window(parent=None, on_import_callback=None):
         ev = edited_values.get(sid, {})
         if _rewrite_bk280_txt(fp, pinfo, edited_vals=ev):
             status_var.set(f"Saqlandi: {name} → {os.path.basename(fp)}")
-            messagebox.showinfo("Muvaffaqiyat", f"Saqlandi:\n{os.path.basename(fp)}", parent=window)
+            _xabar("Muvaffaqiyat", f"Saqlandi:\n{os.path.basename(fp)}", parent=window)
         else:
             messagebox.showerror("Xato", "Saqlashda xato yuz berdi!", parent=window)
 
@@ -1439,7 +1445,7 @@ def refresh_patient_list(ptree, rtree, status_var,
     if not files:
         status_var.set("Fayllar topilmadi")
         if not quiet:
-            messagebox.showinfo("Ma'lumot",
+            _eslatma("Ma'lumot",
                 "BK-280 RAW fayllari topilmadi.\n\nQidirilgan papkalar:\n" +
                 "\n".join(f"  • {p}" for p in BK280_RAW_PATHS))
         return
@@ -1616,7 +1622,7 @@ def save_all_patients_to_db(patients_data, status_var):
     msg = f"✅ Saqlandi: {saved} ta\n"
     if not_found: msg += f"\n⚠️ Topilmadi ({len(not_found)}):\n" + "\n".join(not_found[:10])
     if errors:    msg += f"\n❌ Xatolik ({len(errors)}):\n" + "\n".join(errors[:5])
-    messagebox.showinfo("Natija", msg)
+    (messagebox.showinfo if (not_found or errors) else _xabar)("Natija", msg)
     status_var.set(f"Saqlandi: {saved} ta, topilmadi: {len(not_found)} ta")
 
 
@@ -1751,11 +1757,29 @@ def _do_save(patient_info, status_var, silent=False):
                 return 'cancelled'
 
         if not silent:
-            if not messagebox.askyesno("Tasdiqlash",
+            # Tasdiq FAQAT kerak bo'lganda (2026-12-04): ism to'liq mos va
+            # buyurtmada oldingi natija yo'q — so'ramaydi. Aks holda (ism
+            # tekshirib bo'lmadi / imlo farqi / natija USTIGA yoziladi) — so'raydi.
+            _mavjud = 0
+            try:
+                cur.execute("SELECT COUNT(*) AS n FROM test_results WHERE order_id=%s",
+                            (str(order_id),))
+                _r = cur.fetchone() or {}
+                _mavjud = int((_r.get('n') if isinstance(_r, dict) else _r[0]) or 0)
+            except Exception:
+                _mavjud = 1   # bilib bo'lmadi — ehtiyot uchun so'raymiz
+            try:
+                _ism_holat = _bp.ism_solishtir(name or "", db_name or "")
+            except Exception:
+                _ism_holat = ""
+            _ogoh = (f"\nDIQQAT: bu buyurtmada allaqachon {_mavjud} ta natija bor —\n"
+                     f"ular YANGILANADI.\n") if _mavjud else ""
+            if not (_ism_holat == "mos" and not _mavjud) and \
+                    not messagebox.askyesno("Tasdiqlash",
                     f"Analyzer: {name}\n"
                     f"Barcode: {sid}\n"
                     f"Baza: {db_name} (Order: {order_id})\n"
-                    f"Natijalar: {len(tests)} ta\n\nSaqlash?"):
+                    f"Natijalar: {len(tests)} ta\n{_ogoh}\nSaqlash?"):
                 cur.close(); conn.close()
                 return 'cancelled'
 
@@ -1818,7 +1842,7 @@ def _do_save(patient_info, status_var, silent=False):
         conn.commit()
 
         if not silent:
-            messagebox.showinfo("Muvaffaqiyat",
+            _xabar("Muvaffaqiyat",
                 f"✅ Saqlandi!\nBemor: {db_name}\n"
                 f"Order: {order_id}\nNatijalar: {saved_count} ta")
         if status_var:

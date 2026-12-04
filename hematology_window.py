@@ -9,6 +9,12 @@ HL7 ORU^R01 formatini parse qiladi
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox
+# Bloklamaydigan xabar (oyna_xabar.py, 2026-12-04 docs/XABAR_OYNALARI_TAHLIL.md)
+try:
+    from oyna_xabar import xabar as _xabar, eslatma as _eslatma
+except Exception:
+    _xabar = messagebox.showinfo
+    _eslatma = messagebox.showwarning
 from datetime import datetime, date
 import glob
 import re
@@ -1110,7 +1116,7 @@ def open_window(parent=None, on_import_callback=None):
         ev = edited_values.get(sample_id, {})
         if _rewrite_txt_file(file_path, pinfo, edited_vals=ev):
             status_var.set(f"Saqlandi: {name} → {os.path.basename(file_path)}")
-            messagebox.showinfo("Muvaffaqiyat", f"Ma'lumotlar saqlandi:\n{os.path.basename(file_path)}", parent=window)
+            _xabar("Muvaffaqiyat", f"Ma'lumotlar saqlandi:\n{os.path.basename(file_path)}", parent=window)
         else:
             messagebox.showerror("Xato", "Saqlashda xato yuz berdi!", parent=window)
 
@@ -1354,7 +1360,7 @@ def open_csv_import_dialog(parent, date_from_var=None, date_to_var=None, on_done
         plan = plan_holder[0]
         new_rows = [r for r in plan if r.get("action") == "yangi"]
         if not new_rows:
-            messagebox.showinfo("Import", "Import qilinadigan yangi natija yo'q.", parent=win)
+            _eslatma("Import", "Import qilinadigan yangi natija yo'q.", parent=win)
             return
         if not messagebox.askyesno(
                 "Import", f"{len(new_rows)} ta natija TXT ga yoziladi"
@@ -1370,7 +1376,7 @@ def open_csv_import_dialog(parent, date_from_var=None, date_to_var=None, on_done
                 on_done()
             except Exception as e:
                 print(f"[Import] yangilashda xato: {e}")
-        messagebox.showinfo("Import tugadi",
+        (messagebox.showinfo if (stats['db_topilmadi'] or stats['xato']) else _xabar)("Import tugadi",
                             f"TXT yozildi: {stats['yozildi']}\nBazaga saqlandi: {stats['db']}\n"
                             f"Buyurtma topilmadi: {stats['db_topilmadi']}\nXato: {stats['xato']}",
                             parent=win)
@@ -1748,7 +1754,7 @@ def refresh_patient_list(patient_tree, results_tree, status_var, date_from_var, 
         status_var.set("Fayllar topilmadi")
         current_month = get_current_month_folder()
         month_folder = os.path.join(BC20S_DAT_BASE, current_month)
-        messagebox.showinfo(
+        _eslatma(
             "Ma'lumot",
             f"BC-20S DAT papkada yangi fayl yo'q.\n\n"
             f"Joriy oy papkasi: {month_folder}\n"
@@ -1891,7 +1897,7 @@ def save_all_patients_to_db(patients_data, status_var):
     if errors:
         msg += f"\n❌ Xatolik ({len(errors)} ta):\n" + "\n".join(errors[:5])
     
-    messagebox.showinfo("Natija", msg)
+    (messagebox.showinfo if (not_found or errors) else _xabar)("Natija", msg)
     status_var.set(f"Saqlandi: {saved} ta, topilmadi: {len(not_found)} ta")
 
 
@@ -1980,7 +1986,17 @@ def _do_save_patient(patient_info, status_var, silent=False):
                          f"Ular YANGILANADI — eski qiymat o'chadi.\n"
                          f"Haqiqatan ham natijani yangilamoqchimisiz?\n")
 
-            confirm = messagebox.askyesno(
+            # Tasdiq FAQAT kerak bo'lganda (2026-12-04, egasi: «har safar OK
+            # bosib o'tib ketiladi, hech kim o'qimaydi»): analizatordagi ism
+            # bazadagi bilan TO'LIQ mos va buyurtmada oldingi natija yo'q bo'lsa —
+            # so'ramaydi. Ism boshqacha / tekshirib bo'lmasa yoki natija USTIGA
+            # yozilsa — avvalgidek so'raydi (bu yagona ism tekshiruvi).
+            try:
+                import bio_protokol as _bp_ism
+                _ism_holat = _bp_ism.ism_solishtir(name or "", db_name or "")
+            except Exception:
+                _ism_holat = ""
+            confirm = True if (_ism_holat == "mos" and not _mavjud) else messagebox.askyesno(
                 "Tasdiqlash",
                 f"Quyidagi bemor natijalarini saqlash:\n\n"
                 f"Analyzer: {name} (Sample: {sample_id})\n"
@@ -2130,7 +2146,7 @@ def _do_save_patient(patient_info, status_var, silent=False):
         conn.commit()
         
         if not silent:
-            messagebox.showinfo(
+            _xabar(
                 "Muvaffaqiyat",
                 f"✅ Natijalar saqlandi!\n\n"
                 f"Bemor: {db_name}\n"

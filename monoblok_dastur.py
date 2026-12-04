@@ -41,6 +41,15 @@ def _gildirak_bogla(canvas, handler):
     except Exception:
         canvas.bind_all("<MouseWheel>", handler)
 from tkinter import ttk, messagebox, scrolledtext
+# Xabar oynalari orqada qolmasin (2026-12-04, docs/XABAR_OYNALARI_TAHLIL.md):
+# parent= berilmagan messagebox ustidagi (grab / fokusdagi) oynaga bog'lanadi.
+try:
+    import oyna_xabar as _oyna_xabar
+    _oyna_xabar.ota_oynani_tuzat()
+    from oyna_xabar import xabar as _xabar, eslatma as _eslatma
+except Exception:  # oyna_xabar topilmasa — eski xatti-harakat
+    _xabar = messagebox.showinfo
+    _eslatma = messagebox.showwarning
 from datetime import datetime
 import threading
 import queue
@@ -9976,7 +9985,7 @@ class TahlilKiritishOynasi:
             cursor.close()
             conn.close()
             
-            messagebox.showinfo("Muvaffaqiyat", f"[OK] Tahlil {action}!")
+            _xabar("Muvaffaqiyat", f"[OK] Tahlil {action}!")
             self.tozalash()
             self.refresh_tahlillar_list()
             
@@ -10032,7 +10041,7 @@ class TahlilKiritishOynasi:
             cursor.close()
             conn.close()
             
-            messagebox.showinfo("Muvaffaqiyat", f"[OK] Tahlil o'chirildi: {tahlil_nomi}")
+            _xabar("Muvaffaqiyat", f"[OK] Tahlil o'chirildi: {tahlil_nomi}")
             self.tozalash()
             self.refresh_tahlillar_list()
             
@@ -10651,7 +10660,7 @@ class MultiRefRangeOynasi:
             last_eng_name = self.custom_categories[-1][0]
             self.remove_category(last_eng_name)
         else:
-            messagebox.showinfo("Diqqat", "O'chirish uchun kategoriya yo'q")
+            _eslatma("Diqqat", "O'chirish uchun kategoriya yo'q")
     
     def load_from_main_app(self):
         """Asosiy oynadagi ma'lumotlardan yuklash"""
@@ -10834,7 +10843,7 @@ class BirliklarOynasi:
             
             self.new_birlik_var.set("")
             self.yuklash()
-            messagebox.showinfo("Muvaffaqiyat", "Birlik qo'shildi!")
+            _xabar("Muvaffaqiyat", "Birlik qo'shildi!")
             
         except Exception as e:
             messagebox.showerror("Xato", f"Qo'shishda xato: {e}")
@@ -10869,7 +10878,7 @@ class BirliklarOynasi:
             conn.close()
             
             self.yuklash()
-            messagebox.showinfo("Muvaffaqiyat", "Birlik o'chirildi!")
+            _xabar("Muvaffaqiyat", "Birlik o'chirildi!")
             
         except Exception as e:
             messagebox.showerror("Xato", f"O'chirishda xato: {e}")
@@ -11765,7 +11774,7 @@ class MonoblokApp:
                 time.sleep(2)
                 urit_running = self.verify_urit50_running()
                 if urit_running:
-                    messagebox.showinfo("Muvaffaqiyat", "[OK] URIT-50 siydik analizatori muvaffaqiyatli ishga tushdi!")
+                    _xabar("Muvaffaqiyat", "[OK] URIT-50 siydik analizatori muvaffaqiyatli ishga tushdi!")
                     self.status_var.set("[OK] URIT-50 ishlamoqda. Siydik tahlilini qilishingiz mumkin.")
                 else:
                     messagebox.showwarning("Diqqat", "[OGOHLANTIRISH] URIT-50 ishga tushdi, lekin to'g'ri ishlamayapti.\n\nLog faylni tekshiring.")
@@ -12329,7 +12338,7 @@ class MonoblokApp:
         def _snooze():
             oid = snz_map.get(snz_var.get())
             if not oid:
-                messagebox.showinfo("Gemotologiya", "Muammoli bemor tanlanmagan.", parent=win)
+                _eslatma("Gemotologiya", "Muammoli bemor tanlanmagan.", parent=win)
                 return
             gemo_monitor.snooze_order(oid, note_var.get().strip())
             _refresh()
@@ -13517,7 +13526,7 @@ class MonoblokApp:
         # Natijalarni ko'rsatish
         if not results:
             self.status_var.set("Natija topilmadi")
-            messagebox.showinfo("Natija", "Hech qanday natija topilmadi")
+            _eslatma("Natija", "Hech qanday natija topilmadi")
             return
 
         for row in results:
@@ -15275,7 +15284,7 @@ Sana: {_sana_fmt}"""
         """Asosiy oynadagi 'Tarixni ko'rish' tugmasi — joriy bemorga o'xshash
         bemorlarni fuzzy usulda topib ko'rsatadi."""
         if not self.current_bemor_data:
-            messagebox.showinfo("Ma'lumot", "Avval bemor yuklang.")
+            _eslatma("Ma'lumot", "Avval bemor yuklang.")
             return
 
         fish = (self.current_bemor_data.get('fish') or '').strip()
@@ -15284,12 +15293,12 @@ Sana: {_sana_fmt}"""
         ref_jins = (self.current_bemor_data.get('jins') or '').strip() or None
 
         if not fish:
-            messagebox.showinfo("Ma'lumot", "Bemor ismi aniqlanmadi.")
+            _eslatma("Ma'lumot", "Bemor ismi aniqlanmadi.")
             return
 
         # Tug'ilgan yil majburiy — yo'q bo'lsa qidiruv ishonchsiz
         if not birth_year:
-            messagebox.showinfo(
+            _eslatma(
                 "Tug'ilgan yil aniqlanmadi",
                 "Tug'ilgan yil ma'lumot bazasida topilmadi.\n"
                 "Tarixni ko'rish uchun 'Oldingi tashriflar' jadvalidan foydalaning.")
@@ -15298,7 +15307,7 @@ Sana: {_sana_fmt}"""
         # DB dan o'xshash ismli, yil va jins mos bemorlarni olish
         candidates = _fuzzy_search_bemorlar(fish, birth_year, ref_jins=ref_jins)
         if not candidates:
-            messagebox.showinfo(
+            _eslatma(
                 "Topilmadi",
                 f"'{fish}' ({birth_year}, {ref_jins or '?'}) uchun\n"
                 "o'xshash bemor topilmadi (familiya va ism bir xil yoki faqat\n"
@@ -15643,7 +15652,7 @@ Sana: {_sana_fmt}"""
                 return
             _yop_ulanish()
             kochdi = ", ".join(f"{t}: {n}" for t, n in natija['kochdi'].items()) or "—"
-            messagebox.showinfo(
+            _xabar(
                 "Birlashtirildi",
                 f"«{natija['fish']}» — endi bitta bemor (ID {asosiy}).\n\n"
                 f"Ko'chirildi: {kochdi}", parent=d)
@@ -15717,7 +15726,7 @@ Sana: {_sana_fmt}"""
                 messagebox.showwarning("Diqqat", "Ro'yxatdan birlashtirishni tanlang.", parent=d)
                 return
             if tv.item(sel[0], 'values')[-1] != "faol":
-                messagebox.showinfo("Ma'lumot", "Bu allaqachon bekor qilingan.", parent=d)
+                _eslatma("Ma'lumot", "Bu allaqachon bekor qilingan.", parent=d)
                 return
             parol = _sd.askstring("Admin paroli", "Bekor qilish uchun admin paroli:",
                                   show="*", parent=d)
@@ -15744,7 +15753,7 @@ Sana: {_sana_fmt}"""
             if n['qaytmadi']:
                 matn += "\n\nQaytarib bo'lmadi (satr ID si yo'q): " + \
                         ", ".join(f"{t}: {k}" for t, k in n['qaytmadi'].items())
-            messagebox.showinfo("Bekor qilindi", f"Qaytarildi: {matn}", parent=d)
+            _xabar("Bekor qilindi", f"Qaytarildi: {matn}", parent=d)
             _yukla()
 
         bf = ttk.Frame(d, padding="8 0 8 8")
@@ -15827,7 +15836,7 @@ Sana: {_sana_fmt}"""
             all_orders = cursor.fetchall()
 
             if not all_orders:
-                messagebox.showinfo("Ma'lumot", "Bu bemor uchun buyurtmalar topilmadi.")
+                _eslatma("Ma'lumot", "Bu bemor uchun buyurtmalar topilmadi.")
                 return
 
             all_order_ids = [o['id'] for o in all_orders]
@@ -16284,7 +16293,7 @@ Sana: {_sana_fmt}"""
                           tel, manzil, shifokor_v, jins_v, bemor_id))
                 conn2.commit()
                 cursor2.close()
-                messagebox.showinfo("Muvaffaqiyat", "Bemor ma'lumotlari yangilandi!")
+                _xabar("Muvaffaqiyat", "Bemor ma'lumotlari yangilandi!")
                 dialog.destroy()
                 # Asosiy oynani yangilash
                 self.refresh_data()
@@ -17959,7 +17968,7 @@ Sana: {_sana_fmt}"""
                         messagebox.showerror("Xatolik", f"Shablon ochishda xato: {str(e)}")
         else:
             # Standart blanka yo'q - oddiy norma ko'rsatish
-            messagebox.showinfo("Ma'lumot", f"Bu tahlil uchun standart blanka mavjud emas.\n\nTahlil: {test_name}")
+            _eslatma("Ma'lumot", f"Bu tahlil uchun standart blanka mavjud emas.\n\nTahlil: {test_name}")
     
     # ─────────────────────────────────────────────────────────────────────────
     #  NATIJANI YANGILASH (tuzatish) — saqlanmagan natijalarni himoya qilish
@@ -18227,7 +18236,7 @@ Sana: {_sana_fmt}"""
         import json as _json
         result_json = self.test_results.get(test_id, '')
         if not result_json:
-            messagebox.showinfo("Ma'lumot", "Bu tahlil uchun natija mavjud emas.")
+            _eslatma("Ma'lumot", "Bu tahlil uchun natija mavjud emas.")
             return
 
         # Test nomini topish
@@ -24097,7 +24106,7 @@ Sana: {_sana_fmt}"""
         if selection:
             self.on_test_double_click(event)
         else:
-            messagebox.showinfo("Diqqat", "Avval tahlilni tanlang (double-click)")
+            _eslatma("Diqqat", "Avval tahlilni tanlang (double-click)")
     
     def on_save_result(self):
         """Natija saqlash"""
@@ -24511,7 +24520,7 @@ Sana: {_sana_fmt}"""
                                         baudrate=int(vars_map[("siydik", "baudrate")].get() or 9600),
                                         timeout=1)
                     ser.close()
-                    messagebox.showinfo("Siydik", f"[OK] {port} porti ochildi (analizator ulangan).",
+                    _xabar("Siydik", f"[OK] {port} porti ochildi (analizator ulangan).",
                                         parent=dialog)
                 except Exception as e:
                     messagebox.showerror("Siydik", f"[XATO] {port} portni ochib bo'lmadi:\n{e}",
@@ -24524,11 +24533,11 @@ Sana: {_sana_fmt}"""
                 s.settimeout(3)
                 if ct == "tcp_client":
                     s.connect((ip, port)); s.close()
-                    messagebox.showinfo("Siydik", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
+                    _xabar("Siydik", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
                 else:
                     res = s.connect_ex(("127.0.0.1", port)); s.close()
                     if res == 0:
-                        messagebox.showinfo("Siydik", f"[OK] Port {port} tinglanyapti (server ishlayapti).",
+                        _xabar("Siydik", f"[OK] Port {port} tinglanyapti (server ishlayapti).",
                                             parent=dialog)
                     else:
                         messagebox.showwarning("Siydik", f"[INFO] Port {port} hozir tinglanmayapti.\n"
@@ -24657,7 +24666,7 @@ Sana: {_sana_fmt}"""
                 try:
                     ser = serial.Serial(port=port, baudrate=int(vars_map[("gemotologiya", "baudrate")].get() or 9600), timeout=1)
                     ser.close()
-                    messagebox.showinfo("Gemotologiya", f"[OK] {port} porti ochildi.", parent=dialog)
+                    _xabar("Gemotologiya", f"[OK] {port} porti ochildi.", parent=dialog)
                 except Exception as e:
                     messagebox.showerror("Gemotologiya", f"[XATO] {port} portni ochib bo'lmadi:\n{e}", parent=dialog)
                 return
@@ -24668,11 +24677,11 @@ Sana: {_sana_fmt}"""
                 s.settimeout(3)
                 if ct == "tcp_client":
                     s.connect((ip, port)); s.close()
-                    messagebox.showinfo("Gemotologiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
+                    _xabar("Gemotologiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
                 else:
                     res = s.connect_ex(("127.0.0.1", port)); s.close()
                     if res == 0:
-                        messagebox.showinfo("Gemotologiya", f"[OK] Port {port} tinglanyapti (server ishlayapti).", parent=dialog)
+                        _xabar("Gemotologiya", f"[OK] Port {port} tinglanyapti (server ishlayapti).", parent=dialog)
                     else:
                         messagebox.showwarning("Gemotologiya", f"[INFO] Port {port} hozir tinglanmayapti.\n"
                                                "Sozlamani saqlab, dasturni qayta ishga tushiring.", parent=dialog)
@@ -24791,7 +24800,7 @@ Sana: {_sana_fmt}"""
                 try:
                     ser = serial.Serial(port=port, baudrate=int(vars_map[("bioximiya", "baudrate")].get() or 9600), timeout=1)
                     ser.close()
-                    messagebox.showinfo("Bioximiya", f"[OK] {port} porti ochildi.", parent=dialog)
+                    _xabar("Bioximiya", f"[OK] {port} porti ochildi.", parent=dialog)
                 except Exception as e:
                     messagebox.showerror("Bioximiya", f"[XATO] {port} portni ochib bo'lmadi:\n{e}", parent=dialog)
                 return
@@ -24802,7 +24811,7 @@ Sana: {_sana_fmt}"""
                 s.settimeout(3)
                 if ct == "tcp_client":
                     s.connect((ip, port)); s.close()
-                    messagebox.showinfo("Bioximiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
+                    _xabar("Bioximiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
                 else:
                     # Portga O'ZIMIZ ulanmaymiz: server shu IP dan kelgan yangi ulanishni
                     # "analizator qayta ulandi" deb qabul qiladi. Holat xizmat faylidan o'qiladi.
@@ -24816,7 +24825,7 @@ Sana: {_sana_fmt}"""
                         if h and h["_yosh"] >= _bx.HOLAT_ESKIRISH_S:
                             h = None
                     if h and h.get("listening"):
-                        messagebox.showinfo("Bioximiya", f"[OK] LIS server tinglanyapti (port {port}).\n\n"
+                        _xabar("Bioximiya", f"[OK] LIS server tinglanyapti (port {port}).\n\n"
                                             + _bx.holat_matni(h), parent=dialog)
                     else:
                         messagebox.showwarning("Bioximiya", f"[INFO] Port {port} hozir tinglanmayapti.\n"
@@ -24910,7 +24919,7 @@ Sana: {_sana_fmt}"""
                         g = _bpk.guess_canonical(str(k), str(nm))
                         if g:
                             tree.item(it, values=(k, nm, _label(g))); n += 1
-                messagebox.showinfo("Tahlil kodlari", f"{n} ta kod avtomatik bog'landi (tekshirib chiqing).", parent=win)
+                _xabar("Tahlil kodlari", f"{n} ta kod avtomatik bog'landi (tekshirib chiqing).", parent=win)
 
             def _save_map():
                 new_m = {}
@@ -24923,7 +24932,7 @@ Sana: {_sana_fmt}"""
                         new_m[str(k).strip()] = canon
                 cmap[model] = new_m
                 if _bpk.save_code_map(cmap):
-                    messagebox.showinfo("Tahlil kodlari", f"Saqlandi: {len(new_m)} ta bog'lanish.\n"
+                    _xabar("Tahlil kodlari", f"Saqlandi: {len(new_m)} ta bog'lanish.\n"
                                         "Listener keyingi so'rovdan boshlab yangi xaritani ishlatadi.", parent=win)
                     win.destroy()
                 else:
@@ -25000,7 +25009,7 @@ Sana: {_sana_fmt}"""
                     return
                 cfg.setdefault("bioximiya", {})["worklist_channels"] = chosen
                 if save_config(cfg):
-                    messagebox.showinfo(
+                    _xabar(
                         "Worklist tahlillari",
                         f"Saqlandi: {len(chosen)} ta tahlil LIS so'roviga qo'shiladi.\n"
                         "Listener keyingi so'rovdan boshlab shu ro'yxatni ishlatadi.",
@@ -25170,7 +25179,7 @@ Sana: {_sana_fmt}"""
                 _fl = _wp2.PRINTER_ENUM_LOCAL | _wp2.PRINTER_ENUM_CONNECTIONS
                 names = sorted({p[2] for p in _wp2.EnumPrinters(_fl)})
                 _blanka_combo["values"] = [PRINTER_DEFAULT_LABEL] + names
-                messagebox.showinfo("Printer", "Printerlar ro'yxati yangilandi.", parent=dialog)
+                _xabar("Printer", "Printerlar ro'yxati yangilandi.", parent=dialog)
             except Exception as e:
                 messagebox.showerror("Printer", f"Ro'yxatni yangilab bo'lmadi:\n{e}", parent=dialog)
 
@@ -25196,7 +25205,7 @@ Sana: {_sana_fmt}"""
                 hDC.EndPage()
                 hDC.EndDoc()
                 hDC.DeleteDC()
-                messagebox.showinfo(
+                _xabar(
                     "Printer",
                     f"Sinov sahifasi yuborildi:\n{target}\n\n"
                     "ℹ Doimiy o'rnatish uchun pastdagi «Saqlash» tugmasini bosing.",
@@ -25474,7 +25483,7 @@ Sana: {_sana_fmt}"""
                 try:
                     dialog.clipboard_clear()
                     dialog.clipboard_append(lic_id_var.get())
-                    messagebox.showinfo("Nusxalandi",
+                    _xabar("Nusxalandi",
                                         "Kompyuter ID nusxalandi. Administratorga yuboring.",
                                         parent=dialog)
                 except Exception:
@@ -26424,7 +26433,7 @@ Sana: {_sana_fmt}"""
                                              kwargs={"notify": False}, daemon=True).start()
                     except Exception as e:
                         print(f"[Bulut] Nazoratni yangilashda xato: {e}")
-                messagebox.showinfo("Muvaffaqiyat", "Blanka sozlamalari saqlandi!")
+                _xabar("Muvaffaqiyat", "Blanka sozlamalari saqlandi!")
                 _on_dialog_destroy()
             except Exception as e:
                 messagebox.showerror("Xatolik", str(e))
@@ -26799,7 +26808,7 @@ Sana: {_sana_fmt}"""
         _boshqa, _fnomi = filial_mijozi_tekshir(self.current_order_id)
         if _boshqa:
             self.status_var.set(f"[FILIAL] Saqlandi — blanka {_fnomi} da chop etiladi")
-            messagebox.showinfo(
+            _eslatma(
                 "Filial mijozi",
                 f"Bu bemor «{_fnomi}» da ro'yxatga olingan.\n\n"
                 f"✅ Natija bazaga SAQLANDI va sinxron bilan o'sha filialga boradi.\n"
@@ -28935,7 +28944,7 @@ class NatijaKiritish:
             
             self.conn.commit()
             cursor.close()
-            messagebox.showinfo("Muvaffaqiyat", "Natija saqlandi!")
+            _xabar("Muvaffaqiyat", "Natija saqlandi!")
             
             # Ro'yxatni yangilash
             self.tests = self.get_order_tests()
@@ -28955,7 +28964,7 @@ class NatijaKiritish:
         try:
             output_path = generate_unified_blank(self.order_id)
             if output_path:
-                messagebox.showinfo("Muvaffaqiyat", f"Blanka yaratildi!\n{output_path}")
+                _xabar("Muvaffaqiyat", f"Blanka yaratildi!\n{output_path}")
                 os.startfile(output_path)
             else:
                 messagebox.showerror("Xato", "Blanka yaratishda xato!")
@@ -28972,7 +28981,7 @@ class NatijaKiritish:
             _boshqa, _fnomi = filial_mijozi_tekshir(self.order_id)
             if _boshqa:
                 output_path = generate_unified_blank(self.order_id)
-                messagebox.showinfo(
+                _eslatma(
                     "Filial mijozi",
                     f"Bu bemor «{_fnomi}» da ro'yxatga olingan.\n\n"
                     f"✅ Natija saqlandi, sinxron bilan o'sha filialga boradi.\n"
@@ -28988,13 +28997,13 @@ class NatijaKiritish:
                         import win32print
                         printer = win32print.GetDefaultPrinter()
                     win32api.ShellExecute(0, "print", output_path, f'/d:"{printer}"', ".", 0)
-                    messagebox.showinfo("Muvaffaqiyat", f"Chop etilmoqda...\n{printer}")
+                    _xabar("Muvaffaqiyat", f"Chop etilmoqda...\n{printer}")
                 except ImportError:
                     os.startfile(output_path)
-                    messagebox.showinfo("Ma'lumot", "Blanka ochildi. Qo'lda chop eting.")
+                    _eslatma("Ma'lumot", "Blanka ochildi. Qo'lda chop eting.")
                 except Exception as e:
                     os.startfile(output_path)
-                    messagebox.showinfo("Ma'lumot", f"Blanka ochildi. Qo'lda chop eting.\n\nXato: {e}")
+                    _eslatma("Ma'lumot", f"Blanka ochildi. Qo'lda chop eting.\n\nXato: {e}")
         except Exception as e:
             messagebox.showerror("Xato", f"Chop etishda xato: {e}")
             import traceback
