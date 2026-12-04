@@ -35,10 +35,32 @@ def python_topish():
     return sys.executable
 
 
-os.chdir(os.path.dirname(SCRIPT))
+# 2026-12-04 (egasi: «uydagidek konsolsiz, ASUS'dagidek qora belgi bilan»):
+# LIMS dagi Registratsiya tugmasi Natijani qanday ochsa, xuddi shunday —
+#  * python.exe (pythonw EMAS) → qora belgi, tez; CREATE_NO_WINDOW → konsol
+#    bor-u ko'rinmaydi;
+#  * PYTHONIOENCODING=utf-8 SHART: ko'rinmas konsolda chiqish cp1251 bo'lib,
+#    emoji'li print() «'charmap' codec» bilan Natijani yiqitardi (DEVNULL ham
+#    shu kodlashda yoziladi);
+#  * stdin=DEVNULL: fatal xatodagi input() ko'rinmas holda osib qo'ymasin;
+#  * modul sifatida (runpy) — .pyc keshdan, ~1 s tezroq (registrator_oynasi
+#    NATIJA_MODUL_ISHGA_TUSHIRUVCHI bilan bir xil).
+ISHGA_TUSHIRUVCHI = (
+    "import sys, runpy\n"
+    "papka, yol, modul = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+    "sys.path.insert(0, papka)\n"
+    "sys.argv = [yol]\n"
+    "runpy.run_module(modul, run_name='__main__', alter_sys=True)\n"
+)
+
+papka = os.path.dirname(SCRIPT)
+os.chdir(papka)
 subprocess.Popen(
-    [python_topish(), SCRIPT],
+    [python_topish(), "-c", ISHGA_TUSHIRUVCHI, papka, SCRIPT, "monoblok_dastur"],
+    cwd=papka,
     creationflags=subprocess.CREATE_NO_WINDOW,
+    stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,
     stderr=subprocess.DEVNULL,
+    env=dict(os.environ, PYTHONIOENCODING="utf-8"),
 )

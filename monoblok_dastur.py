@@ -24371,8 +24371,23 @@ Sana: {_sana_fmt}"""
         # ── Tez tanlov: shu kompyuter / boshqa kompyuter IP ──
         db_quick = ttk.Frame(tab_db)
         db_quick.grid(row=6, column=0, columnspan=2, sticky=tk.W, padx=8, pady=(0, 4))
+        def db_shu_kompyuter():
+            # Host bilan birga umumiy db_config.txt (Registratsiya ishlatadigan)
+            # dagi foydalanuvchi/parolni ham oladi — Baza ustasi tasodifiy parol
+            # qo'ygan bo'lsa, foydalanuvchi uni bilmaydi (2026-11-29, 1045).
+            vars_map[("database", "host")].set("127.0.0.1")
+            try:
+                from monoblok_db_config import _umumiy_db, _bir_server
+                u = _umumiy_db()
+                if u and _bir_server("127.0.0.1", u["host"]):
+                    for k in ("user", "password", "database", "port"):
+                        vars_map[("database", k)].set(str(u[k]))
+            except Exception:
+                pass
+            test_db()
+
         ttk.Button(db_quick, text="🖥 Shu kompyuterdagi baza",
-                   command=lambda: vars_map[("database", "host")].set("127.0.0.1")).pack(side=tk.LEFT, padx=(0, 6))
+                   command=db_shu_kompyuter).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(db_quick, text="🔧 Lokal MySQL'ni ishga tushirish",
                    command=mysql_start).pack(side=tk.LEFT, padx=(0, 6))
         try:
