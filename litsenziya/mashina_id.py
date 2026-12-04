@@ -64,12 +64,99 @@ def _machine_guid() -> str:
     return _toza(_ps(r"(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid"))
 
 
+# ── TEZLIK (2026-12-03, o'lchandi) ──────────────────────────────────────────
+# PowerShell + Get-CimInstance HAR dastur ochilishida ~1,35 s olardi (Natija,
+# Registratsiya...). Xuddi shu WMI qiymatlarini `wmic` 0,14 s da beradi.
+# LEKIN ID bir belgi ham o'zgarmasligi SHART (aks holda mijoz litsenziyasi
+# «boshqa kompyuter» bo'lib qoladi). Shuning uchun:
+#   • har kompyuterda BIRINCHI marta ikkala usul ham so'raladi; qiymatlar
+#     harfma-harf teng bo'lsa — ularning xeshi «tasdiq» faylga yoziladi;
+#   • keyingi safar wmic qiymatlari xeshi tasdiqqa teng bo'lsagina wmic
+#     ishlatiladi, aks holda (temir almashgan, wmic yo'q — Windows 11 24H2,
+#     ko'p protsessor, g'alati belgi...) — eski PowerShell yo'li.
+# Himoya kuchsizlanmaydi: qiymatlar har safar SHU kompyuterdan jonli
+# o'qiladi; tasdiq fayli faqat «qaysi usul bilan o'qish»ni hal qiladi
+# (boshqa kompyuterga ko'chirilsa xesh mos kelmaydi → PowerShell).
+_PS_CPU = "(Get-CimInstance Win32_Processor).ProcessorId"
+_PS_BB = "(Get-CimInstance Win32_BaseBoard).SerialNumber"
+
+
+def _wmic(sinf: str, xossa: str):
+    """wmic orqali BITTA qiymat; ishonchsiz bo'lsa None (→ PowerShell)."""
+    try:
+        out = subprocess.run(
+            ["wmic", sinf, "get", xossa, "/value"],
+            capture_output=True, text=True, timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception:
+        return None
+    boshi = xossa.lower() + "="
+    qiymatlar = [q.strip()[len(boshi):].strip()
+                 for q in (out.stdout or "").splitlines()
+                 if q.strip().lower().startswith(boshi)]
+    if len(qiymatlar) != 1:           # yo'q yoki bir nechta (ko'p protsessor)
+        return None
+    q = qiymatlar[0]
+    if not q or not all(32 <= ord(c) < 127 for c in q):
+        return None
+    return q
+
+
+def _tasdiq_yoli() -> str:
+    pd = os.environ.get("ProgramData") or r"C:\ProgramData"
+    return os.path.join(pd, "AzizMedLine", "mid_tez.txt")
+
+
+def _tasdiq_xesh(cpu: str, bb: str) -> str:
+    return hashlib.sha256(("AZIZMED-WMIC::" + cpu + "||" + bb).encode("utf-8")).hexdigest()
+
+
+def _tasdiqlanganmi(cpu: str, bb: str) -> bool:
+    try:
+        with open(_tasdiq_yoli(), "r", encoding="utf-8") as f:
+            return f.read().strip() == _tasdiq_xesh(cpu, bb)
+    except Exception:
+        return False
+
+
+def _tasdiq_yoz(cpu: str, bb: str):
+    try:
+        yol = _tasdiq_yoli()
+        os.makedirs(os.path.dirname(yol), exist_ok=True)
+        vaqtincha = f"{yol}.{os.getpid()}.tmp"
+        with open(vaqtincha, "w", encoding="utf-8") as f:
+            f.write(_tasdiq_xesh(cpu, bb))
+        os.replace(vaqtincha, yol)
+    except Exception:
+        pass
+
+
+_KESH_QISM = None
+
+
+def _temir_qismlari():
+    """(ProcessorId, BaseBoard seriyasi) — PowerShell bilan AYNAN bir xil satrlar."""
+    global _KESH_QISM
+    if _KESH_QISM is not None:
+        return _KESH_QISM
+    cpu, bb = _wmic("cpu", "ProcessorId"), _wmic("baseboard", "SerialNumber")
+    if cpu is not None and bb is not None and _tasdiqlanganmi(cpu, bb):
+        _KESH_QISM = (cpu, bb)
+        return _KESH_QISM
+    natija = (_ps(_PS_CPU), _ps(_PS_BB))
+    if cpu is not None and bb is not None and (cpu, bb) == natija:
+        _tasdiq_yoz(cpu, bb)          # keyingi safardan tez yo'l
+    _KESH_QISM = natija
+    return _KESH_QISM
+
+
 def _processor_id() -> str:
-    return _toza(_ps("(Get-CimInstance Win32_Processor).ProcessorId"))
+    return _toza(_temir_qismlari()[0])
 
 
 def _baseboard_serial() -> str:
-    return _toza(_ps("(Get-CimInstance Win32_BaseBoard).SerialNumber"))
+    return _toza(_temir_qismlari()[1])
 
 
 def tafsilot() -> dict:
