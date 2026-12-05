@@ -194,6 +194,164 @@ def eslatma(sarlavha=None, matn="", parent=None, davomiylik_ms=4000,
     return "ok"
 
 
+# ─── Texnik xato matnini odamga tushunarli qilish ──────────────────────────
+# 2026-12-05 (egasi): ~230 joyda xato oynasi Python / MySQL matnini to'g'ridan-
+# to'g'ri ko'rsatadi («2003 (HY000): Can't connect…», «[Errno 13] Permission
+# denied»). Har birini qo'lda qayta yozish o'rniga, xato oynasi ochilishidan
+# oldin matn shu yerda taniladi: tepada — nima bo'ldi va nima qilish kerak,
+# pastda — asl texnik matn (administrator uchun, o'chirilmaydi).
+# Tanilmagan matn o'zgarmaydi. Tartib muhim: aniqrog'i oldinda.
+import re as _re
+
+_I = _re.I
+_XATO_QOIDALARI = [
+    # Analizator porti — Errno 13 / 2 dan OLDIN (ular ham shu matnda bo'ladi)
+    (_re.compile(r"could not open port|SerialException|\bCOM\d+\b.*(denied|отказано|не удается)", _I),
+     "Analizator porti (COM) ochilmadi.",
+     "Port boshqa dasturda band bo'lishi mumkin (ikkinchi nusxa yoki servis), "
+     "yoki kabel ulanmagan. Dasturni yopib qayta oching, kabelni tekshiring."),
+    # MySQL — aloqa
+    (_re.compile(r"\b(2003|2005|2006|2013|2055)\b[^\n]{0,12}\(HY000\)|Can't connect to MySQL|"
+                 r"Lost connection to MySQL|MySQL server has gone away|MySQL Connection not available", _I),
+     "Baza (server kompyuter) bilan aloqa yo'q yoki uzildi.",
+     "Server kompyuter yoqilganini va tarmoq (kabel / Wi-Fi) ishlayotganini "
+     "tekshiring, keyin qayta urinib ko'ring."),
+    (_re.compile(r"\b1045\b.*Access denied|Access denied for user", _I),
+     "Bazaga kirish rad etildi (login yoki parol mos emas).",
+     "Dasturni qayta oching. Takrorlansa — administratorga xabar bering."),
+    (_re.compile(r"\b1040\b|Too many connections", _I),
+     "Baza ulanishlar bilan to'lib qolgan.",
+     "Bir daqiqadan keyin qayta urinib ko'ring; takrorlansa server kompyuterni qayta yoqing."),
+    (_re.compile(r"\b(1205|1213)\b|Lock wait timeout|Deadlock found", _I),
+     "Baza band: boshqa kompyuter shu yozuv bilan ishlayapti.",
+     "Bir necha soniyadan keyin qayta urinib ko'ring."),
+    (_re.compile(r"\b1062\b|Duplicate entry", _I),
+     "Bunday yozuv bazada allaqachon bor (takroriy).",
+     "Ro'yxatni yangilang — ehtimol u allaqachon saqlangan."),
+    (_re.compile(r"\b1451\b|Cannot delete or update a parent row", _I),
+     "Bu yozuvga boshqa ma'lumotlar bog'langan — o'chirib yoki o'zgartirib bo'lmaydi.",
+     "Avval unga bog'liq yozuvlarni (buyurtma, natija, to'lov) ko'rib chiqing."),
+    (_re.compile(r"\b1452\b|Cannot add or update a child row", _I),
+     "Bog'langan yozuv (bemor, tahlil yoki vrach) bazada topilmadi.",
+     "Ro'yxatni yangilang — u boshqa kompyuterda o'chirilgan bo'lishi mumkin."),
+    (_re.compile(r"\b(1054|1146)\b|Unknown column|Table '[^']*' doesn't exist", _I),
+     "Baza tuzilmasi dastur versiyasiga mos emas.",
+     "Dasturni yangilash kerak (yoki asosiy kompyuterda dasturni bir marta oching). "
+     "Administratorga xabar bering."),
+    (_re.compile(r"\b1406\b|Data too long", _I),
+     "Kiritilgan matn juda uzun.",
+     "Matnni qisqartirib, qayta saqlang."),
+    (_re.compile(r"\b1048\b|cannot be null", _I),
+     "Majburiy maydon bo'sh qolgan.",
+     "Barcha majburiy maydonlarni to'ldiring."),
+    (_re.compile(r"\b(1366|1292|1265)\b|Incorrect (integer|decimal|date|datetime|double) value|"
+                 r"Data truncated", _I),
+     "Maydonlardan biriga noto'g'ri qiymat kiritilgan (raqam yoki sana).",
+     "Raqam va sanalarni tekshiring."),
+    # Fayllar
+    (_re.compile(r"WinError 32|being used by another process|занят другим процессом", _I),
+     "Fayl boshqa dasturda ochiq.",
+     "Faylni (masalan Excel yoki Word'da) yoping va qayta urinib ko'ring."),
+    (_re.compile(r"Errno 13|WinError 5\b|Permission denied|Отказано в доступе", _I),
+     "Faylga yozishga ruxsat yo'q.",
+     "Fayl boshqa dasturda ochiq bo'lishi mumkin — yoping. Yoki boshqa papkaga saqlang "
+     "(masalan «Hujjatlar»)."),
+    (_re.compile(r"Errno 28|No space left|недостаточно места", _I),
+     "Diskda joy qolmagan.",
+     "Keraksiz fayllarni o'chiring yoki boshqa diskka saqlang."),
+    (_re.compile(r"Errno 2\b|WinError [23]\b|No such file or directory|Не удается найти", _I),
+     "Fayl yoki papka topilmadi.",
+     "Fayl o'chirilgan yoki ko'chirilgan bo'lishi mumkin; tarmoq diski ulanganini tekshiring."),
+    # Printer
+    (_re.compile(r"\(1801,|OpenPrinter|StartDocPrinter|Invalid printer name|имя принтера", _I),
+     "Printer topilmadi yoki ishlamayapti.",
+     "Printer yoqilganini va Sozlamalarda to'g'ri printer tanlanganini tekshiring."),
+    # Word / Excel (COM)
+    (_re.compile(r"com_error|\(-21474\d+|Word\.Application|Excel\.Application", _I),
+     "Word / Excel bilan ishlashda xato.",
+     "Word / Excel'dagi ochiq oynalarni (ayniqsa so'rov oynalarini) yoping va qayta urinib ko'ring."),
+    # Internet / server
+    (_re.compile(r"getaddrinfo failed|NameResolutionError|Name or service not known|"
+                 r"Temporary failure in name resolution", _I),
+     "Internet yo'q (server manzili topilmadi).",
+     "Internet ulanganini tekshiring va qayta urinib ko'ring."),
+    (_re.compile(r"SSLError|SSL: |CERTIFICATE_VERIFY_FAILED", _I),
+     "Xavfsiz ulanish (SSL) xatosi.",
+     "Kompyuter sana va vaqti to'g'riligini tekshiring, keyin qayta urinib ko'ring."),
+    (_re.compile(r"Max retries exceeded|Failed to establish a new connection|NewConnectionError|"
+                 r"Connection refused|ConnectionRefused|WinError 1006[015]|ConnectionResetError|"
+                 r"RemoteDisconnected|Connection aborted|ConnectionError", _I),
+     "Server yoki internet bilan aloqa yo'q.",
+     "Internet / tarmoq ulanganini tekshiring va qayta urinib ko'ring."),
+    (_re.compile(r"timed out|ReadTimeout|ConnectTimeout|TimeoutError", _I),
+     "Javob kelmadi (kutish vaqti tugadi).",
+     "Tarmoq sekin yoki server band — birozdan keyin qayta urinib ko'ring."),
+    # Dastur fayllari
+    (_re.compile(r"No module named|DLL load failed|cannot import name", _I),
+     "Dastur fayli yetishmayapti yoki buzilgan.",
+     "Dasturni yangilash yoki qayta o'rnatish kerak. Administratorga xabar bering."),
+    (_re.compile(r"Expecting value|JSONDecodeError|Unterminated string|Expecting property name", _I),
+     "Fayl yoki server javobi buzilgan (o'qib bo'lmadi).",
+     "Qayta urinib ko'ring. Takrorlansa — administratorga xabar bering."),
+    # Kiritilgan raqam
+    (_re.compile(r"invalid literal for int|could not convert string to float|InvalidOperation", _I),
+     "Raqam kutilgan joyda boshqa belgi bor.",
+     "Kiritilgan raqamlarni tekshiring (faqat raqam, harf va belgilarsiz)."),
+    # Dastur ichidagi xato — foydalanuvchi aybdor emas
+    (_re.compile(r"'NoneType' object|object has no attribute|list index out of range|"
+                 r"is not subscriptable|unsupported operand|positional argument|"
+                 r"required positional|referenced before assignment|name '[^']+' is not defined|"
+                 r"invalid command name|application has been destroyed|bad window path|"
+                 r"tuple index out of range|object is not callable|object is not iterable|"
+                 r"(^|:\s*)(?-i:'[a-z_][a-z0-9_.]*')\s*$", _I),   # oxirgisi — KeyError ('fish')
+     "Dastur ichki xatosi — bu sizning xatoingiz emas.",
+     "Shu oynani rasmga olib, administratorga yuboring. Oynani yopib, qayta urinib ko'rish mumkin."),
+]
+_TEXNIK_BELGI = "Texnik ma'lumot (administrator uchun):"
+
+
+def odamcha_xato(matn):
+    """Texnik xato matnini tanisa — tushunarli matn qaytaradi, aks holda None.
+
+    Natija:  <amal> (asl matnning boshi, masalan «To'lovni saqlashda xato»)
+             <nima bo'ldi>
+             Nima qilish: <maslahat>
+
+             Texnik ma'lumot (administrator uchun): <asl texnik qism>
+    """
+    if not isinstance(matn, str) or not matn.strip() or _TEXNIK_BELGI in matn:
+        return None
+    for rx, nima, maslahat in _XATO_QOIDALARI:
+        m = rx.search(matn)
+        if not m:
+            continue
+        # Amal (boshi): birinchi qator texnik qismsiz bo'lsa — butun qator,
+        # aks holda birinchi «: » gacha. Texnik moslik boshida bo'lsa — yo'q.
+        birinchi = matn.split("\n", 1)[0]
+        if m.start() >= len(birinchi):
+            boshi = birinchi
+        else:
+            i = birinchi.find(": ")
+            boshi = birinchi[:i] if 0 < i <= m.start() else ""
+        boshi = boshi.strip().rstrip(":").strip()
+        if any(ch in boshi for ch in "([={_\\"):
+            boshi = ""       # «HTTPConnectionPool(host=…)» — bu amal emas, texnik qism
+        texnik = matn[len(boshi):].lstrip(" :\n") if boshi else matn.strip()
+        if len(texnik) > 600:
+            texnik = texnik[:600] + " …"
+        qism = []
+        if boshi and len(boshi) <= 160:
+            qism.append(boshi if boshi.endswith((".", "!", "?")) else boshi + ".")
+        elif boshi:
+            texnik = matn.strip()[:600]
+        qism += [nima, "Nima qilish: " + maslahat, "", _TEXNIK_BELGI, texnik]
+        return "\n".join(qism)
+    return None
+
+
+_ODAMCHA_FUNKSIYALAR = ("showerror", "showwarning", "askyesno", "askokcancel",
+                        "askretrycancel", "askyesnocancel")
+
 _TUZATILGAN = False
 _FUNKSIYALAR = ("showinfo", "showwarning", "showerror", "askyesno",
                 "askokcancel", "askyesnocancel", "askquestion", "askretrycancel")
@@ -208,6 +366,9 @@ def ota_oynani_tuzat():
     «qotib qolgandek» ko'rinadi. Bu yerda parent= berilmagan har bir
     chaqiruvga ustidagi (grab yoki fokusdagi) oyna qo'yiladi.
     parent= berilgan chaqiruvlarga tegilmaydi.
+
+    Xato / ogohlantirish / so'rov oynalarida texnik matn tanilsa —
+    odamcha_xato() bilan tushunarli matn qo'shiladi (asl matn pastda qoladi).
     """
     global _TUZATILGAN
     if _TUZATILGAN:
@@ -218,7 +379,19 @@ def ota_oynani_tuzat():
         if asl is None:
             continue
 
-        def _oram(*a, _asl=asl, **kw):
+        def _oram(*a, _asl=asl, _nom=nom, **kw):
+            if _nom in _ODAMCHA_FUNKSIYALAR:
+                try:
+                    if len(a) > 1:
+                        y = odamcha_xato(a[1])
+                        if y:
+                            a = (a[0], y) + tuple(a[2:])
+                    elif isinstance(kw.get("message"), str):
+                        y = odamcha_xato(kw["message"])
+                        if y:
+                            kw["message"] = y
+                except Exception:
+                    pass
             if kw.get("parent") is None:
                 kw.pop("parent", None)
                 try:
