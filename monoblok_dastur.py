@@ -13092,7 +13092,13 @@ class MonoblokApp:
 
         # Scrollbar
         scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=self.tests_tree.yview)
-        self.tests_tree.configure(yscrollcommand=scrollbar.set)
+        def _ysc(*a, _sb=scrollbar):
+            _sb.set(*a)
+            # aylantirilganda chiziq / maydonlar darhol ko'chsin (300 ms kutmasdan)
+            if getattr(self, "_katak_pool", None) is not None and not getattr(self, "_katak_navbat", False):
+                self._katak_navbat = True
+                self.root.after_idle(self._katak_yangila_jim)
+        self.tests_tree.configure(yscrollcommand=_ysc)
 
         self.tests_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -13105,7 +13111,9 @@ class MonoblokApp:
                   foreground=[('selected', 'white')])
 
         # Alternating row foni - AVVAL e'lon qilinadi (past prioritet)
-        self.tests_tree.tag_configure('row_even', background='#F5F7FA')
+        # 2026-12-05 (egasi, «D» varianti): yengil ko'k + qatorlar orasida 1px chiziq
+        # (chiziqlar — _katak_yangila, Treeview o'zi chiziq chizmaydi)
+        self.tests_tree.tag_configure('row_even', background=self._QATOR_ZEBRA)
         self.tests_tree.tag_configure('row_odd',  background='#FFFFFF')
 
         # Status taglari (faqat matn rangi va shrift, fon yo'q)
@@ -20359,11 +20367,16 @@ Sana: {_sana_fmt}"""
         NATIJA_HINT_URINE:  "● Siydik   yoki   ✎ yozing",
     }
 
+    # Qatorlarni ajratish («D»: yengil zebra + ingichka chiziq, Excel'dagidek)
+    _QATOR_ZEBRA = "#EEF4FB"
+    _QATOR_CHIZIQ = "#D3DBE5"
+
     def _katak_belgi_boshla(self):
         """Bo'sh natija kataklarini kuzatishni boshlaydi (bir marta, panel yaratilgach)."""
         if getattr(self, "_katak_pool", None) is not None:
             return
         self._katak_pool = []
+        self._chiziq_pool = []
         self._katak_imzo = None
         self._katak_tekshir()
 
@@ -20377,13 +20390,24 @@ Sana: {_sana_fmt}"""
         except Exception:
             pass   # oyna yopilgan
 
+    def _katak_yangila_jim(self):
+        self._katak_navbat = False
+        try:
+            self._katak_yangila()
+        except Exception:
+            pass
+
     def _katak_yangila(self):
         """Jadvaldagi bo'sh natija kataklari ustiga «maydon»larni joylaydi (o'zgarsa)."""
         tv = self.tests_tree
         kerak = []
+        chiziqlar = []
         if tv.winfo_ismapped():
             _tahrir = getattr(self, "editing_item", None) if self.result_entry else None
             for item in tv.get_children():
+                qb = tv.bbox(item)
+                if qb:
+                    chiziqlar.append((qb[0], qb[1] + qb[3] - 1, qb[2]))
                 if item == _tahrir:
                     continue
                 v = tv.item(item, "values")
@@ -20396,10 +20420,11 @@ Sana: {_sana_fmt}"""
                 if not bb:
                     continue          # aylantirib ko'rinmay qolgan qator
                 kerak.append((item, tuple(bb), matn))
-        imzo = tuple(kerak)
+        imzo = (tuple(kerak), tuple(chiziqlar))
         if imzo == self._katak_imzo:
             return
         self._katak_imzo = imzo
+        self._chiziq_joyla(chiziqlar)
         while len(self._katak_pool) < len(kerak):
             self._katak_pool.append(self._katak_yarat())
         for i, lbl in enumerate(self._katak_pool):
@@ -20411,6 +20436,28 @@ Sana: {_sana_fmt}"""
                 lbl.lower()   # ochiq kiritish / variantlar ro'yxati DOIM ustida qolsin
             else:
                 lbl.place_forget()
+
+    def _chiziq_joyla(self, chiziqlar):
+        """Har qatorning pastiga 1px kulrang-ko'k chiziq (ochiq kiritish / ro'yxat ostida)."""
+        tv = self.tests_tree
+        pool = self._chiziq_pool
+        while len(pool) < len(chiziqlar):
+            f = tk.Frame(tv, bg=self._QATOR_CHIZIQ, height=1, bd=0, highlightthickness=0)
+            # 1px chiziqqa tushgan sichqoncha — jadvalning o'ziga (qator tanlansin)
+            for ev in ("<Button-1>", "<Double-1>", "<Button-3>"):
+                f.bind(ev, lambda e, f=f, ev=ev: tv.event_generate(
+                    ev, x=e.x + f.winfo_x(), y=max(0, e.y + f.winfo_y() - 1),
+                    rootx=e.x_root, rooty=e.y_root))
+            f.bind("<MouseWheel>", lambda e: tv.yview_scroll(
+                int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units"))
+            pool.append(f)
+        for i, f in enumerate(pool):
+            if i < len(chiziqlar):
+                x, y, w = chiziqlar[i]
+                f.place(x=x, y=y, width=w, height=1)
+                f.lower()
+            else:
+                f.place_forget()
 
     def _katak_yarat(self):
         tv = self.tests_tree
