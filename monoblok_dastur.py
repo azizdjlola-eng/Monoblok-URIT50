@@ -20367,6 +20367,10 @@ Sana: {_sana_fmt}"""
         NATIJA_HINT_URINE:  "● Siydik   yoki   ✎ yozing",
     }
 
+    _HINTLAR = frozenset((NATIJA_HINT_TEXT, NATIJA_HINT_SELECT, NATIJA_HINT_FORM, NATIJA_HINT_BIO,
+                          NATIJA_HINT_FORM_BIO, NATIJA_HINT_URINE, NATIJA_HINT_CBC,
+                          NATIJA_HINT_ANALYZER))
+
     # Qatorlarni ajratish («D»: yengil zebra + ingichka chiziq, Excel'dagidek)
     _QATOR_ZEBRA = "#EEF4FB"
     _QATOR_CHIZIQ = "#D3DBE5"
@@ -20377,6 +20381,8 @@ Sana: {_sana_fmt}"""
             return
         self._katak_pool = []
         self._chiziq_pool = []
+        self._chetlanish_pool = []
+        self._chetlanish_kesh = {}
         self._katak_imzo = None
         self._katak_tekshir()
 
@@ -20402,6 +20408,7 @@ Sana: {_sana_fmt}"""
         tv = self.tests_tree
         kerak = []
         chiziqlar = []
+        chetlar = []
         if tv.winfo_ismapped():
             _tahrir = getattr(self, "editing_item", None) if self.result_entry else None
             for item in tv.get_children():
@@ -20415,16 +20422,23 @@ Sana: {_sana_fmt}"""
                     continue
                 matn = self._KATAK_MATN.get(str(v[3]))
                 if not matn:
+                    # To'ldirilgan katak: normadan chetga chiqqan bo'lsa — rangli
+                    tur = self._natija_chetlanish(v[3], v[4] if len(v) > 4 else "")
+                    if tur:
+                        bb = tv.bbox(item, "#4")
+                        if bb:
+                            chetlar.append((item, tuple(bb), str(v[3]).strip(), tur))
                     continue
                 bb = tv.bbox(item, "#4")
                 if not bb:
                     continue          # aylantirib ko'rinmay qolgan qator
                 kerak.append((item, tuple(bb), matn))
-        imzo = (tuple(kerak), tuple(chiziqlar))
+        imzo = (tuple(kerak), tuple(chiziqlar), tuple(chetlar))
         if imzo == self._katak_imzo:
             return
         self._katak_imzo = imzo
         self._chiziq_joyla(chiziqlar)
+        self._chetlanish_joyla(chetlar)
         while len(self._katak_pool) < len(kerak):
             self._katak_pool.append(self._katak_yarat())
         for i, lbl in enumerate(self._katak_pool):
@@ -20434,6 +20448,89 @@ Sana: {_sana_fmt}"""
                 lbl.config(text=matn, bg="#FFFFFF")
                 lbl.place(x=x + 3, y=y + 2, width=max(40, w - 6), height=max(16, h - 4))
                 lbl.lower()   # ochiq kiritish / variantlar ro'yxati DOIM ustida qolsin
+            else:
+                lbl.place_forget()
+
+    # Normadan chetga chiqqan natija katagi (2026-12-05, egasi): ↑ — och qizil, ↓ — och ko'k
+    # (blankadagi qizil/ko'k strelka bilan bir xil ma'no), Musbat (+) — och qizil,
+    # IFA kulrang zona — och sariq. (fon, matn rangi, qo'shimcha belgi)
+    _CHETLANISH_USLUB = {
+        "↑": ("#FDE2E2", "#B71C1C", "   ↑"),
+        "↓": ("#CFE0FA", "#0D47A1", "   ↓"),
+        "+": ("#FDE2E2", "#B71C1C", "   (+)"),
+        "±": ("#FFF0D6", "#8A4B00", "   ?"),
+    }
+
+    def _natija_chetlanish(self, natija, norma):
+        """Natija normadan chetga chiqqanmi: '↑' / '↓' / '+' (musbat) / '±' (shubhali) / None.
+        Blankadagi strelka mantiqi (_get_result_color_and_arrow, _get_ifa_result_color)
+        ishlatiladi; noaniq holatda (toifali norma, bemorga mos qator yo'q) — None."""
+        val = str(natija or "").strip()
+        nor = str(norma or "").strip()
+        if not val or not nor or nor == "-" or nor.startswith("▤") or val in self._HINTLAR:
+            return None
+        nl = nor.lower()
+        if nl.startswith("har qanday"):
+            return None
+        jins = ""
+        try:
+            jins = (self.current_bemor_data or {}).get("jins", "") or ""
+        except Exception:
+            pass
+        kalit = (val, nor, jins)
+        kesh = self._chetlanish_kesh
+        if kalit in kesh:
+            return kesh[kalit]
+        if len(kesh) > 3000:
+            kesh.clear()
+        tur = None
+        try:
+            raqam = None
+            try:
+                raqam = float(val.replace(",", "."))
+            except ValueError:
+                pass
+            raqamli_norma = bool(re.search(r"\d", nor))
+            if raqam is None:
+                # Sifat natija: norma «Manfiy», natija «Musbat (+)»
+                vl = val.lower()
+                if (not raqamli_norma and "manfiy" in nl and "manfiy" not in vl
+                        and ("musbat" in vl or "(+" in vl or vl.startswith("+"))):
+                    tur = "+"
+            elif raqamli_norma and ("manfiy" in nl or "musbat" in nl):
+                rang = _get_ifa_result_color(val, nor)          # IFA: KP / indeks
+                if rang is not None:
+                    tur = "+" if tuple(rang)[:3] == (0xFF, 0x00, 0x00) else "±"
+            elif raqamli_norma:
+                qismlar = [p for p in re.split(_NORMA_QATOR_AJRATGICH, nor) if p and p.strip()]
+                toifali = sum(1 for p in qismlar if re.search(r"\d", p)) > 1
+                info = {"norma": nor, "toifali": toifali, "band_mos": False}
+                _r, strelka = _get_result_color_and_arrow(val, info, jins)
+                strelka = (strelka or "").strip()
+                tur = strelka if strelka in ("↑", "↓") else None
+        except Exception:
+            tur = None
+        kesh[kalit] = tur
+        return tur
+
+    def _chetlanish_joyla(self, chetlar):
+        tv = self.tests_tree
+        pool = self._chetlanish_pool
+        while len(pool) < len(chetlar):
+            lbl = self._katak_yarat()
+            lbl.config(font=("Arial", 9, "bold"), highlightthickness=0, padx=5)
+            pool.append(lbl)
+        for i, lbl in enumerate(pool):
+            if i < len(chetlar):
+                item, (x, y, w, h), val, tur = chetlar[i]
+                bg, fg, belgi = self._CHETLANISH_USLUB[tur]
+                if tur == "+" and not re.match(r"^[\d.,\s]+$", val):
+                    belgi = ""                      # «Musbat (+)» — o'zi yetarli
+                lbl._item = item
+                lbl._bg, lbl._bg_hover = bg, bg
+                lbl.config(text=val + belgi, bg=bg, fg=fg)
+                lbl.place(x=x + 1, y=y + 1, width=max(30, w - 2), height=max(16, h - 2))
+                lbl.lower()
             else:
                 lbl.place_forget()
 
@@ -20465,9 +20562,10 @@ Sana: {_sana_fmt}"""
                        bd=0, highlightthickness=1, highlightbackground="#E8A33D",
                        highlightcolor="#E8A33D", cursor="hand2")
         lbl._item = None
+        lbl._bg, lbl._bg_hover = "#FFFFFF", "#FFF3D6"
         lbl.bind("<Button-1>", lambda e, l=lbl: self._katak_bosildi(l))
-        lbl.bind("<Enter>", lambda e, l=lbl: l.config(bg="#FFF3D6"))
-        lbl.bind("<Leave>", lambda e, l=lbl: l.config(bg="#FFFFFF"))
+        lbl.bind("<Enter>", lambda e, l=lbl: l.config(bg=l._bg_hover))
+        lbl.bind("<Leave>", lambda e, l=lbl: l.config(bg=l._bg))
         lbl.bind("<MouseWheel>", lambda e: tv.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1),
                                                            "units"))
 
