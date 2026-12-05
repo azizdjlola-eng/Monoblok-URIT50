@@ -13134,9 +13134,12 @@ class MonoblokApp:
 
         # Context menu (o'ng tugma)
         self.tests_tree.bind("<Button-3>", self.show_context_menu)
-        
+
         # Natija kiritish uchun Entry widget (yashirin)
         self.result_entry = None
+
+        # Bo'sh natija kataklari «kiritish maydoni» ko'rinishida (_katak_yangila)
+        self.root.after(600, self._katak_belgi_boshla)
         self.editing_item = None
     
     def create_results_panel(self, parent):
@@ -20342,6 +20345,123 @@ Sana: {_sana_fmt}"""
     NATIJA_HINT_CBC      = "● Gemotologiya"
     NATIJA_HINT_ANALYZER = "⟳  Analizator"
 
+    # ── Bo'sh natija katagi «kiritish maydoni» ko'rinishida (2026-12-05, egasi) ──
+    # «Bir qaraganda tahlil javobini qayerga qanday kiritishni bilmaydi» — Treeview katagini
+    # alohida bo'yab bo'lmaydi, shuning uchun bo'sh (kiritiladigan) Natija katagi ustiga oq,
+    # to'q sariq ramkali «maydon» qo'yiladi: ko'rinishi kiritish joyiga o'xshaydi, ustiga
+    # bosilsa — odatdagi kiritish (yozish / ro'yxat / oyna) ochiladi. Analizator to'ldiradigan
+    # kataklarga (● Gemotologiya, ⟳ Analizator) qo'yilmaydi.
+    _KATAK_MATN = {
+        NATIJA_HINT_TEXT:   "✎   bosing va yozing",
+        NATIJA_HINT_SELECT: "▼   bosing va tanlang",
+        NATIJA_HINT_FORM:   "⧉   bosing — oyna ochiladi",
+        NATIJA_HINT_BIO:    "✎   yozing   yoki   ● Bioximiya",
+        NATIJA_HINT_URINE:  "● Siydik   yoki   ✎ yozing",
+    }
+
+    def _katak_belgi_boshla(self):
+        """Bo'sh natija kataklarini kuzatishni boshlaydi (bir marta, panel yaratilgach)."""
+        if getattr(self, "_katak_pool", None) is not None:
+            return
+        self._katak_pool = []
+        self._katak_imzo = None
+        self._katak_tekshir()
+
+    def _katak_tekshir(self):
+        try:
+            self._katak_yangila()
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] natija katagi belgisi: {e}")
+        try:
+            self.root.after(300, self._katak_tekshir)
+        except Exception:
+            pass   # oyna yopilgan
+
+    def _katak_yangila(self):
+        """Jadvaldagi bo'sh natija kataklari ustiga «maydon»larni joylaydi (o'zgarsa)."""
+        tv = self.tests_tree
+        kerak = []
+        if tv.winfo_ismapped():
+            _tahrir = getattr(self, "editing_item", None) if self.result_entry else None
+            for item in tv.get_children():
+                if item == _tahrir:
+                    continue
+                v = tv.item(item, "values")
+                if len(v) < 4:
+                    continue
+                matn = self._KATAK_MATN.get(str(v[3]))
+                if not matn:
+                    continue
+                bb = tv.bbox(item, "#4")
+                if not bb:
+                    continue          # aylantirib ko'rinmay qolgan qator
+                kerak.append((item, tuple(bb), matn))
+        imzo = tuple(kerak)
+        if imzo == self._katak_imzo:
+            return
+        self._katak_imzo = imzo
+        while len(self._katak_pool) < len(kerak):
+            self._katak_pool.append(self._katak_yarat())
+        for i, lbl in enumerate(self._katak_pool):
+            if i < len(kerak):
+                item, (x, y, w, h), matn = kerak[i]
+                lbl._item = item
+                lbl.config(text=matn, bg="#FFFFFF")
+                lbl.place(x=x + 3, y=y + 2, width=max(40, w - 6), height=max(16, h - 4))
+                lbl.lower()   # ochiq kiritish / variantlar ro'yxati DOIM ustida qolsin
+            else:
+                lbl.place_forget()
+
+    def _katak_yarat(self):
+        tv = self.tests_tree
+        lbl = tk.Label(tv, bg="#FFFFFF", fg="#8A5A00", font=("Arial", 9), anchor="w", padx=6,
+                       bd=0, highlightthickness=1, highlightbackground="#E8A33D",
+                       highlightcolor="#E8A33D", cursor="hand2")
+        lbl._item = None
+        lbl.bind("<Button-1>", lambda e, l=lbl: self._katak_bosildi(l))
+        lbl.bind("<Enter>", lambda e, l=lbl: l.config(bg="#FFF3D6"))
+        lbl.bind("<Leave>", lambda e, l=lbl: l.config(bg="#FFFFFF"))
+        lbl.bind("<MouseWheel>", lambda e: tv.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1),
+                                                           "units"))
+
+        def _ong(e, l=lbl):
+            ev = tk.Event()
+            ev.widget = tv
+            ev.x, ev.y = e.x + l.winfo_x(), e.y + l.winfo_y()
+            ev.x_root, ev.y_root = e.x_root, e.y_root
+            self.show_context_menu(ev)
+        lbl.bind("<Button-3>", _ong)
+        return lbl
+
+    def _katak_bosildi(self, lbl):
+        """«Maydon»ga bosildi — xuddi Natija katagiga bosilgandek kiritish ochiladi."""
+        tv = self.tests_tree
+        item = getattr(lbl, "_item", None)
+        if not item or not tv.exists(item):
+            return
+        # Boshqa qatorda ochiq kiritish bo'lsa — avval saqlansin (Label fokus olmaydi,
+        # shuning uchun FocusOut o'zidan chiqmaydi)
+        if self.result_entry:
+            try:
+                tv.focus_set()
+                tv.update()
+            except Exception:
+                pass
+        if not tv.exists(item):
+            return
+        tv.selection_set(item)
+        tv.focus(item)
+        bb = tv.bbox(item, "#4")
+        if not bb:
+            return
+        lbl.place_forget()
+        ev = tk.Event()
+        ev.widget = tv
+        ev.x, ev.y = bb[0] + bb[2] // 2, bb[1] + bb[3] // 2
+        ev.x_root, ev.y_root = tv.winfo_rootx() + ev.x, tv.winfo_rooty() + ev.y
+        self._katak_imzo = None
+        self.on_test_cell_edit(ev)
+
     def _bk280_tahlil_ids(self):
         """BK-280 (Bioximiya) analizatori to'ldira oladigan tahlillar ID to'plami
         (biochemistry_window.LIS_TO_TAHLIL_ID). Bir marta yuklanib keshlanadi."""
@@ -20517,6 +20637,24 @@ Sana: {_sana_fmt}"""
     def on_test_double_click(self, event):
         """Testga 2 marta bosilganda natija kiritish - on_test_cell_edit ga yo'naltirish"""
         # on_test_cell_edit barcha maxsus testlarni (ginekologik, qon guruhi, express) to'g'ri boshqaradi
+        # Qatorning ISTALGAN joyiga (tahlil nomi, status) 2 marta bosilsa ham natija kiritish
+        # ochiladi — ilgari faqat Natija katagida ishlardi (2026-12-05)
+        try:
+            col = self.tests_tree.identify_column(event.x)
+            row = self.tests_tree.identify_row(event.y)
+            if row and col in ("#1", "#2", "#3"):
+                bb = self.tests_tree.bbox(row, "#4")
+                if bb:
+                    self.tests_tree.selection_set(row)
+                    self.tests_tree.focus(row)
+                    ev = tk.Event()
+                    ev.widget = self.tests_tree
+                    ev.x, ev.y = bb[0] + bb[2] // 2, bb[1] + bb[3] // 2
+                    ev.x_root = self.tests_tree.winfo_rootx() + ev.x
+                    ev.y_root = self.tests_tree.winfo_rooty() + ev.y
+                    event = ev
+        except Exception:
+            pass
         self.on_test_cell_edit(event)
 
     # ──────────────────────────────────────────────────────────────────────────
