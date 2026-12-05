@@ -13163,19 +13163,13 @@ class MonoblokApp:
         buttons_frame = ttk.Frame(parent)
         buttons_frame.pack(fill=tk.X, pady=5)
         
-        # Chap tomondagi tugmalar. Noutbukda (ish maydoni < 1700 px) bitta qatorga
-        # sig'maydi — «Yangilash» va o'ngdagilar kesilardi (28.11.2026 tekshiruvi):
-        # chap guruh alohida qatorga tushadi, chop/saqlash tugmalari ikkinchi qatorda.
-        try:
-            import oyna_joyi as _oj
-            _tor = _oj.ish_maydoni(self.root)[2] < 1700
-        except Exception:
-            _tor = False
+        # Chap tomondagi tugmalar. Hammasi BITTA qatorda (egasi, 2026-12-05).
+        # Ilgari ish maydoni < 1700 px bo'lsa doim 2 qatorga bo'linardi — 1536
+        # px monoblokda ham. «Faqat Chop Etish» olib tashlangach bir qator sig'adi;
+        # haqiqatan sig'masa (tor noutbuk) — _amal_qator_moslash chap guruhni
+        # yuqori qatorga tushiradi, aks holda «Yangilash» va o'ngdagilar kesiladi.
         left_buttons = ttk.Frame(buttons_frame)
-        if _tor:
-            left_buttons.pack(side=tk.TOP, anchor=tk.W, padx=2, pady=(0, 3))
-        else:
-            left_buttons.pack(side=tk.LEFT, padx=2)
+        left_buttons.pack(side=tk.LEFT, padx=2)
         
         ttk.Button(
             left_buttons,
@@ -13228,24 +13222,27 @@ class MonoblokApp:
             width=14
         ).pack(side=tk.LEFT, padx=2)
         
-        ttk.Button(
-            left_buttons, 
-            text="Blanka Yaratish", 
+        # Blanka Yaratish — ajralib turadigan to'q sariq, kattaroq (egasi, 2026-12-05)
+        blanka_btn = tk.Button(
+            left_buttons,
+            text="📄 Blanka Yaratish",
             command=self.create_blanks,
-            width=13
-        ).pack(side=tk.LEFT, padx=2)
-        
+            bg="#E65100", fg="white",
+            activebackground="#BF360C", activeforeground="white",
+            font=("Arial", 10, "bold"),
+            padx=10, pady=3,
+            relief=tk.RAISED, bd=2, cursor="hand2"
+        )
+        blanka_btn.pack(side=tk.LEFT, padx=(4, 2))
+        blanka_btn.bind("<Enter>", lambda e: blanka_btn.config(bg="#BF360C"))
+        blanka_btn.bind("<Leave>", lambda e: blanka_btn.config(bg="#E65100"))
+
         # O'rta tugmalar
+        # «Faqat Chop Etish» tugmasi olib tashlandi (egasi, 2026-12-05) — joy uchun.
+        # Ctrl+P (print_results) qisqa yo'li qoldi.
         center_buttons = ttk.Frame(buttons_frame)
         center_buttons.pack(side=tk.LEFT, expand=True, padx=5)
-        
-        ttk.Button(
-            center_buttons, 
-            text="Faqat Chop Etish", 
-            command=self.print_results,
-            width=15
-        ).pack(side=tk.LEFT, padx=3)
-        
+
         ttk.Button(
             center_buttons, 
             text="Faqat Bazaga Saqlash", 
@@ -13280,12 +13277,38 @@ class MonoblokApp:
             command=self.refresh_data,
             width=9
         ).pack(side=tk.LEFT, padx=2)
-        
+
+        # Bir qatorga sig'maslikni HAQIQIY kenglik bo'yicha tekshirish
+        self._amal_qismlar = (buttons_frame, left_buttons, center_buttons, right_buttons)
+        self._amal_ikki_qator = False
+        buttons_frame.bind("<Configure>", self._amal_qator_moslash, add="+")
+
         # F2 va boshqa tezkor tugmalar
         self.root.bind("<F2>", lambda e: self.save_and_print())
         self.root.bind("<Control-s>", lambda e: self.save_to_db())
         self.root.bind("<Control-p>", lambda e: self.print_results())
     
+    def _amal_qator_moslash(self, event=None):
+        """«Natijalar va Amallar» tugmalari bir qatorga sig'masa — chap guruh
+        (Sozlamalar … Blanka Yaratish) yuqori qatorga tushadi; sig'sa — bir qator."""
+        try:
+            frame, chap, orta, ong = self._amal_qismlar
+            en = frame.winfo_width()
+            if en <= 1:
+                return                                   # hali chizilmagan
+            kerak = (chap.winfo_reqwidth() + orta.winfo_reqwidth()
+                     + ong.winfo_reqwidth() + 2 * 2 + 5 * 2 + 3 * 2)
+            ikki = kerak > en
+            if ikki == self._amal_ikki_qator:
+                return
+            self._amal_ikki_qator = ikki
+            if ikki:
+                chap.pack_configure(side=tk.TOP, anchor=tk.W, padx=2, pady=(0, 3))
+            else:
+                chap.pack_configure(side=tk.LEFT, anchor=tk.CENTER, padx=2, pady=0)
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] Amallar qatori: {e}")
+
     def barcode_scanner_thread(self):
         """Barcode scanner thread"""
         print("📷 Barcode scanner tayyor...")
