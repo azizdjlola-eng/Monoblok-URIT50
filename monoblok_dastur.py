@@ -13089,6 +13089,13 @@ class MonoblokApp:
             tk.Label(legend, text=_txt, bg="#F0F0F0", fg=_fg,
                      font=("Arial", 9, "bold" if _bold else "normal")
                      ).pack(side=tk.LEFT, padx=(4, 6))
+        # O'ng tomonda hisoblagich: «Kiritildi: 12 / 14 · Normadan chetda: 2» (_hisob_yangila)
+        self._hisob_chet_lbl = tk.Label(legend, text="", bg="#F0F0F0", fg="#B71C1C",
+                                        font=("Arial", 9, "bold"))
+        self._hisob_chet_lbl.pack(side=tk.RIGHT, padx=(4, 8))
+        self._hisob_kirit_lbl = tk.Label(legend, text="", bg="#F0F0F0", fg="#333333",
+                                         font=("Arial", 9, "bold"))
+        self._hisob_kirit_lbl.pack(side=tk.RIGHT, padx=(4, 4))
 
         # Scrollbar
         scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=self.tests_tree.yview)
@@ -20409,36 +20416,46 @@ Sana: {_sana_fmt}"""
         kerak = []
         chiziqlar = []
         chetlar = []
+        hisob = [0, 0, 0, 0]   # jami, kiritilgan, ↑/+ (yuqori/musbat), ↓ (past)
         if tv.winfo_ismapped():
             _tahrir = getattr(self, "editing_item", None) if self.result_entry else None
             for item in tv.get_children():
                 qb = tv.bbox(item)
                 if qb:
                     chiziqlar.append((qb[0], qb[1] + qb[3] - 1, qb[2]))
+                v = tv.item(item, "values")
+                if len(v) < 4 or "history_sep" in (tv.item(item, "tags") or ()):
+                    continue
+                nat = str(v[3]).strip()
+                hisob[0] += 1
+                if nat and nat not in self._HINTLAR:
+                    hisob[1] += 1
                 if item == _tahrir:
                     continue
-                v = tv.item(item, "values")
-                if len(v) < 4:
-                    continue
-                matn = self._KATAK_MATN.get(str(v[3]))
+                matn = self._KATAK_MATN.get(nat)
                 if not matn:
-                    # To'ldirilgan katak: normadan chetga chiqqan bo'lsa — rangli
+                    # To'ldirilgan katak: normaga solishtirib rang (↑ ↓ + ± =)
                     tur = self._natija_chetlanish(v[3], v[4] if len(v) > 4 else "")
+                    if tur in ("↑", "+"):
+                        hisob[2] += 1
+                    elif tur == "↓":
+                        hisob[3] += 1
                     if tur:
                         bb = tv.bbox(item, "#4")
                         if bb:
-                            chetlar.append((item, tuple(bb), str(v[3]).strip(), tur))
+                            chetlar.append((item, tuple(bb), nat, tur))
                     continue
                 bb = tv.bbox(item, "#4")
                 if not bb:
                     continue          # aylantirib ko'rinmay qolgan qator
                 kerak.append((item, tuple(bb), matn))
-        imzo = (tuple(kerak), tuple(chiziqlar), tuple(chetlar))
+        imzo = (tuple(kerak), tuple(chiziqlar), tuple(chetlar), tuple(hisob))
         if imzo == self._katak_imzo:
             return
         self._katak_imzo = imzo
         self._chiziq_joyla(chiziqlar)
         self._chetlanish_joyla(chetlar)
+        self._hisob_yangila(hisob)
         while len(self._katak_pool) < len(kerak):
             self._katak_pool.append(self._katak_yarat())
         for i, lbl in enumerate(self._katak_pool):
@@ -20451,20 +20468,48 @@ Sana: {_sana_fmt}"""
             else:
                 lbl.place_forget()
 
-    # Normadan chetga chiqqan natija katagi (2026-12-05, egasi): ↑ — och qizil, ↓ — och ko'k
-    # (blankadagi qizil/ko'k strelka bilan bir xil ma'no), Musbat (+) — och qizil,
-    # IFA kulrang zona — och sariq. (fon, matn rangi, qo'shimcha belgi)
+    # Natija katagi rangi (2026-12-05, egasi): ↑ — och qizil, ↓ — och ko'k (blankadagi
+    # qizil/ko'k strelka bilan bir xil ma'no), Musbat (+) — och qizil, IFA kulrang zona —
+    # och sariq, NORMADA — juda och yashil (rang-barang bo'lib ketmasin).
+    # (fon, matn rangi, qo'shimcha belgi)
     _CHETLANISH_USLUB = {
         "↑": ("#FDE2E2", "#B71C1C", "   ↑"),
         "↓": ("#CFE0FA", "#0D47A1", "   ↓"),
         "+": ("#FDE2E2", "#B71C1C", "   (+)"),
         "±": ("#FFF0D6", "#8A4B00", "   ?"),
+        "=": ("#E6F4EA", "#1B5E20", ""),
     }
 
+    def _hisob_yangila(self, hisob):
+        """Jadval ostidagi hisoblagich: «Kiritildi: 12 / 14» + «Normadan chetda: 2 (↑1 ↓1)»."""
+        kl = getattr(self, "_hisob_kirit_lbl", None)
+        cl = getattr(self, "_hisob_chet_lbl", None)
+        if kl is None or cl is None:
+            return
+        jami, kirit, yuq, past = hisob
+        try:
+            if not jami:
+                kl.config(text="")
+                cl.config(text="")
+                return
+            kl.config(text=f"Kiritildi: {kirit} / {jami}",
+                      fg="#1B5E20" if kirit == jami else "#8A5A00")
+            chet = yuq + past
+            if chet:
+                qism = " ".join(s for s in ((f"↑{yuq}" if yuq else ""), (f"↓{past}" if past else "")) if s)
+                cl.config(text=f"·   Normadan chetda: {chet}  ({qism})", fg="#B71C1C")
+            elif kirit:
+                cl.config(text="·   Hammasi normada", fg="#1B5E20")
+            else:
+                cl.config(text="")
+        except Exception:
+            pass
+
     def _natija_chetlanish(self, natija, norma):
-        """Natija normadan chetga chiqqanmi: '↑' / '↓' / '+' (musbat) / '±' (shubhali) / None.
-        Blankadagi strelka mantiqi (_get_result_color_and_arrow, _get_ifa_result_color)
-        ishlatiladi; noaniq holatda (toifali norma, bemorga mos qator yo'q) — None."""
+        """Natija normaga nisbatan: '↑' / '↓' / '+' (musbat) / '±' (shubhali) / '=' (normada) /
+        None (aniqlab bo'lmaydi). Blankadagi strelka mantiqi (_get_result_color_and_arrow,
+        _get_ifa_result_color) ishlatiladi; noaniq holatda (toifali norma, bemorga mos qator
+        yo'q, bosqichli norma) — rang qo'yilmaydi."""
         val = str(natija or "").strip()
         nor = str(norma or "").strip()
         if not val or not nor or nor == "-" or nor.startswith("▤") or val in self._HINTLAR:
@@ -20497,17 +20542,39 @@ Sana: {_sana_fmt}"""
                 if (not raqamli_norma and "manfiy" in nl and "manfiy" not in vl
                         and ("musbat" in vl or "(+" in vl or vl.startswith("+"))):
                     tur = "+"
+                elif not raqamli_norma:
+                    def _sod(s):
+                        return re.sub(r"[\s().,;:+\-–—/]", "", s.lower())
+                    if ("manfiy" in nl and "manfiy" in vl and "musbat" not in vl) or \
+                            (_sod(val) and _sod(val) == _sod(nor)):
+                        tur = "="
             elif raqamli_norma and ("manfiy" in nl or "musbat" in nl):
                 rang = _get_ifa_result_color(val, nor)          # IFA: KP / indeks
                 if rang is not None:
                     tur = "+" if tuple(rang)[:3] == (0xFF, 0x00, 0x00) else "±"
+                else:
+                    # Yashil faqat natija aniq «Manfiy» qatoriga tushsa (oraliqdagi bo'shliq — rangsiz)
+                    for qator in re.split(_NORMA_QATOR_AJRATGICH, nor):
+                        ql = qator.lower()
+                        if "manfiy" in ql and "musbat" not in ql and \
+                                not any(w in ql for w in _IFA_SHUBHALI_SOZLAR):
+                            mn, mx = _parse_bosqich_chegara(qator)
+                            if mn is not None and mn <= raqam <= mx:
+                                tur = "="
+                                break
             elif raqamli_norma:
                 qismlar = [p for p in re.split(_NORMA_QATOR_AJRATGICH, nor) if p and p.strip()]
                 toifali = sum(1 for p in qismlar if re.search(r"\d", p)) > 1
                 info = {"norma": nor, "toifali": toifali, "band_mos": False}
                 _r, strelka = _get_result_color_and_arrow(val, info, jins)
                 strelka = (strelka or "").strip()
-                tur = strelka if strelka in ("↑", "↓") else None
+                if strelka in ("↑", "↓"):
+                    tur = strelka
+                elif not toifali and not _parse_staged_norma(nor):
+                    # Bitta aniq oraliq va natija uning ichida — normada
+                    mn, mx = _parse_norma_min_max(nor, jins)
+                    if mn is not None or mx is not None:
+                        tur = "="
         except Exception:
             tur = None
         kesh[kalit] = tur
