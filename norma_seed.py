@@ -102,6 +102,7 @@ def seed_avto() -> int:
             _ensure_norma_table(conn)     # tahlillar_norma KAFOLATLI mavjud bo'lsin
             n1 = seed_normalar(conn)      # tahlillar_norma (normalar)
             normalar_yozuvini_tuzat(conn)  # «16< yosh» → «>16 yosh» (faqat mijoz o'zgartirmagan matn)
+            ifa_normalarini_tuzat(conn)    # IFA «Manfiy/Musbat» → raqam (KP); noto'g'ri birliklar
             n2 = seed_katalog(conn)       # tahlillar (xizmat katalogi + narxlar)
             n3 = seed_mkb10(conn)         # mkb10 (XKT-10 tashxis lug'ati)
             n4 = seed_dorilar(conn)       # dorilar (retsept lug'ati, 18-BOSQICH)
@@ -127,6 +128,13 @@ NORMA_ANIQ_ALMASHTIRISH = {
         "<12 yosh: 0.0-10.0, >12 yosh: 2.0-24.9, Qandli diabetda (12 yoshdan katta): 25.0-100.0",
     "Erkak: 0.0-30.0, Ayol: 0.0-50.0, >50 yosh Ayol: 0.0-50.0": "Erkak: 0.0-30.0, Ayol: 0.0-50.0",
     "90<": ">90",
+    # IFA aliaslar (2026-12-05, docs/IFA_NORMALAR_TEKSHIRUV.md): chegara oralig'ida «teshik»
+    # (1.00 dan 1.1 gacha hech qaysi qatorga tushmaydi) va soxta yuqori «tom» (40, 200)
+    "0-1.00 Manfiy (-), 1.1-40 Musbat (+)": "0-1.0 Manfiy (-), >1.0 Musbat (+)",
+    "0-20 Manfiy (-), 20-200 Musbat (+)": "0-20 Manfiy (-), >20 Musbat (+)",
+    "1.1-10.00  Manfiy (-),  0-1  Musbat (+)": "0-1.0 Musbat (+), >1.0 Manfiy (-)",
+    "0.0-10.01 Manfiy(-), >10 Musbat (+)": ">10.0 Musbat (+), 0-10.0 Manfiy (-)",
+    "0-1.001   Manfiy": "0-0.9 Manfiy (-)\n0.9-1.1 Shubhali (chegaraviy) - qayta tekshirish\n>1.1 Musbat (+)",
 }
 _TESKARI_YOSH_RE = re.compile(
     r"(?<![\d.<>≤≥])(\d+)\s*([<>])\s*(yosh|лет|год)(?=\s*(?:erkak|ayol|эркак|аёл)?\s*:)", re.IGNORECASE)
@@ -157,6 +165,101 @@ def normalar_yozuvini_tuzat(conn) -> int:
         return n
     except Exception:
         return 0
+
+
+# ── IFA normalari (2026-12-05, egasi: mijozda «Xlamidiya IgG IFA» Manfiy/Musbat bo'lib qolgan) ──
+# IFA (ИФА, ELISA) natijasi RAQAM bo'ladi — pozitivlik koeffitsiyenti (KP, S/CO): 1.0 gacha
+# manfiy, 1.0 dan yuqori musbat (Gepatit B/C IFA kabi). Manfiy/Musbat tanlovi faqat EKSPRESS
+# (tezkor kasseta) testlarida. Natija oynasida «Javob variantlari» to'ldirilgan bo'lsa raqam
+# kiritib bo'lmaydi (ro'yxat chiqadi) — shuning uchun variantlar ham tozalanadi.
+# Faqat AYNAN sifat holatidagi qator o'zgaradi (mijoz raqamli norma yozgan bo'lsa — tegilmaydi).
+IFA_KP_NORMA = "0-1.0 Manfiy (-), >1.0 Musbat (+)"
+IFA_KP_BIRLIK = "KP"
+_SIFAT_NORMA = {"manfiy (-)", "manfiy(-)", "manfiy", "manfiy (-).", "манфий (-)", "манфий",
+                "отрицательно", "отрицательный", "отр", "negative", "neg", "(-)", "-"}
+_SIFAT_VARIANT_RE = re.compile(
+    r"^(manfiy|musbat|kuchsiz|shubhali|aniqlanmadi|aniqlandi|манфий|мусбат|отриц|полож|"
+    r"сомнит|negative|positive|neg|pos|\(?[+-]+\)?$)", re.IGNORECASE)
+_IFA_NOM_RE = re.compile(r"\b(IFA|ИФА|ELISA)\b", re.IGNORECASE)
+_EKSPRESS_NOM_RE = re.compile(r"ekspress|экспресс|express|tezkor|kasseta", re.IGNORECASE)
+
+# Aniq noto'g'ri birliklar: (nomida bo'lishi kerak, eski birlik, yangi birlik)
+IFA_BIRLIK_TUZATISH = [
+    ("Askarida", "INR", IFA_KP_BIRLIK),            # INR — koagulogramma birligi, IFA emas
+    ("Lyambliya", "INR", IFA_KP_BIRLIK),
+    ("AT-TPO", "", "ME/ml"),
+    ("AT-TPO", "mg/dl", "ME/ml"),
+    ("Vitamin B12", "μU/ml", "pg/ml"),
+    ("LG (LH)", "MEd/l", "ME/l"),
+    ("XGCh", "Ed/l", "mME/ml"),
+]
+# Indeks (KP) testlari — norma «0.0-1.000» → «Manfiy/Musbat» izohli (ranglar ishlasin)
+_IFA_KP_ESKI_NORMA = {"0.0-1.000", "0-1.000", "0.0-1.0", "0-1.0", "0-1"}
+_IFA_KP_NOMLAR_RE = re.compile(r"Askarida|Lyambliya", re.IGNORECASE)
+
+
+def ifa_sifat_holatidami(nomi, guruh, norma, javob_variantlari, result_template=None) -> bool:
+    """IFA testi noto'g'ri «Manfiy/Musbat» (sifat) holatida saqlanganmi."""
+    nomi = (nomi or "").strip()
+    if not nomi or _EKSPRESS_NOM_RE.search(nomi) or (result_template or "").strip():
+        return False
+    if (guruh or "").strip().upper() != "IFA" and not _IFA_NOM_RE.search(nomi):
+        return False
+    if "torch" in nomi.lower():
+        return False                   # TORCH — alohida shakl (IgM/IgG jadvali)
+    n = (norma or "").strip().lower()
+    if n not in _SIFAT_NORMA:
+        return False                   # raqamli norma bor — mijoz o'zi yozgan, tegilmaydi
+    variantlar = [v.strip() for v in re.split(r"[,;\n]", javob_variantlari or "") if v.strip()]
+    return all(_SIFAT_VARIANT_RE.match(v) for v in variantlar)
+
+
+def ifa_normalarini_tuzat(conn) -> int:
+    """IFA testlarini raqamli (KP) normaga o'tkazadi + aniq noto'g'ri birliklarni tuzatadi.
+    Idempotent, har startda arzon. Qaytaradi: o'zgargan qatorlar soni."""
+    n = 0
+    try:
+        cur = conn.cursor()
+        cur.execute("SHOW COLUMNS FROM tahlillar_norma")
+        ustunlar = {r[0] for r in cur.fetchall()}
+        ro = "response_options" if "response_options" in ustunlar else "NULL"
+        rt = "result_template" if "result_template" in ustunlar else "NULL"
+        cur.execute(f"SELECT id, tahlil_nomi, guruh, norma, {ro}, {rt}, birlik FROM tahlillar_norma")
+        for _id, nomi, guruh, norma, javob, shablon, birlik in cur.fetchall():
+            if ifa_sifat_holatidami(nomi, guruh, norma, javob, shablon):
+                sets = "norma=%s, type='numeric'" + (", response_options=NULL" if ro != "NULL" else "")
+                args = [IFA_KP_NORMA]
+                if not (birlik or "").strip():
+                    sets += ", birlik=%s"
+                    args.append(IFA_KP_BIRLIK)
+                cur.execute(f"UPDATE tahlillar_norma SET {sets} WHERE id=%s AND norma=%s",
+                            args + [_id, norma])
+                n += cur.rowcount or 0
+                continue
+            if _IFA_KP_NOMLAR_RE.search(nomi or "") and (norma or "").strip() in _IFA_KP_ESKI_NORMA:
+                cur.execute("UPDATE tahlillar_norma SET norma=%s WHERE id=%s AND norma=%s",
+                            (IFA_KP_NORMA, _id, norma))
+                n += cur.rowcount or 0
+            for qism, eski, yangi in IFA_BIRLIK_TUZATISH:
+                if qism.lower() in (nomi or "").lower() and (birlik or "").strip() == eski \
+                        and (_IFA_NOM_RE.search(nomi or "") or (guruh or "").upper() == "IFA"):
+                    cur.execute("UPDATE tahlillar_norma SET birlik=%s WHERE id=%s AND "
+                                "COALESCE(birlik,'')=%s", (yangi, _id, eski))
+                    n += cur.rowcount or 0
+                    break
+            # Gepatit B/C IFA kabi KP normali, birligi bo'sh — «KP» qo'yiladi
+            if (norma or "").strip() == IFA_KP_NORMA and not (birlik or "").strip():
+                cur.execute("UPDATE tahlillar_norma SET birlik=%s WHERE id=%s AND COALESCE(birlik,'')=''",
+                            (IFA_KP_BIRLIK, _id))
+                n += cur.rowcount or 0
+        conn.commit()
+        cur.close()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    return n
 
 
 def _ensure_norma_table(conn):

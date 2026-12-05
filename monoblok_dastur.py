@@ -9287,12 +9287,18 @@ def _format_olchash_text(mn, mx):
 
 
 class TahlilKiritishOynasi:
-    def __init__(self, root):
+    def __init__(self, root, tahlil_nomi=None, on_saved=None):
+        """tahlil_nomi berilsa — «normani o'zgartirish» rejimi (asosiy oynada Norma
+        ustunida o'ng tugma): shu tahlil darhol ochiladi, nomi qulflanadi, saqlangach
+        oyna yopiladi va on_saved() chaqiriladi (asosiy jadval yangilanadi)."""
         self.root = root
-        self.root.title("Tahlil Qo'shish")
-        self.root.geometry("600x700")
+        self._tahrir_nomi = (tahlil_nomi or "").strip() or None
+        self._on_saved = on_saved
+        self.root.title(f"Normani o'zgartirish — {self._tahrir_nomi}" if self._tahrir_nomi
+                        else "Tahlil Qo'shish")
+        self.root.geometry("640x720")
         self.root.resizable(True, True)
-        
+
         # O'zgaruvchilar
         self.current_tahlil_id = None
         self.guruh_var = tk.StringVar()
@@ -9334,7 +9340,84 @@ class TahlilKiritishOynasi:
         
         # Dastur ishga tushganda ro'yxatni yangilash
         self.root.after(100, self.refresh_tahlillar_list)
-    
+
+        # IFA maslahati guruh o'zgarganda yangilanadi
+        try:
+            self.guruh_var.trace_add("write", lambda *a: self._ifa_maslahat_yangila())
+            self.response_options_var.trace_add("write", lambda *a: self._ifa_maslahat_yangila())
+            self.norma_var.trace_add("write", lambda *a: self._ifa_maslahat_yangila())
+        except Exception:
+            pass
+
+        if self._tahrir_nomi:
+            self.tahlil_nomi_var.set(self._tahrir_nomi)
+            self.load_tahlil_from_db()
+            self.update_sub_norma_panel()
+            try:
+                # Nom qulf: boshqa nom yozilib saqlansa norma qatori qayta nomlanib,
+                # bu tahlil normasiz qolardi
+                self.tahlil_combo.config(state="disabled")
+            except Exception:
+                pass
+            self._hozirgi_norma_yoz()
+        self._ifa_maslahat_yangila()
+
+    def _hozirgi_norma_yoz(self):
+        """Tahrir rejimida tepada: hozirgi norma (o'zgartirishdan oldin nima edi)."""
+        try:
+            n = self.norma_var.get().strip() or "— (norma kiritilmagan)"
+            b = self.birlik_var.get().strip()
+            j = self.response_options_var.get().strip()
+            matn = f"Hozirgi norma: {n}" + (f"   ({b})" if b else "")
+            if j:
+                matn += f"\nJavob variantlari: {j}"
+            if not self.current_tahlil_id:
+                matn += "\nBu tahlilga hali norma kiritilmagan — saqlansa yangisi yaratiladi."
+            self._hozirgi_lbl.config(text=matn)
+            self._hozirgi_frame.pack(fill=tk.X, padx=12, pady=(0, 4), before=self._shakl_tashqi)
+        except Exception:
+            pass
+
+    def _ifa_sifat_holatidami(self):
+        try:
+            import norma_seed
+            return norma_seed.ifa_sifat_holatidami(
+                self.tahlil_nomi_var.get(), self.guruh_var.get(),
+                self.norma_var.get(), self.response_options_var.get())
+        except Exception:
+            return False
+
+    def _ifa_maslahat_yangila(self):
+        """Guruh IFA bo'lsa — qanday yozilishini ko'rsatadi; Manfiy/Musbat holatida — sariq."""
+        try:
+            if (self.guruh_var.get() or "").strip().upper() != "IFA":
+                self._ifa_frame.grid_remove()
+                return
+            self._ifa_frame.grid()
+            if self._ifa_sifat_holatidami():
+                self._ifa_lbl.config(
+                    foreground="#B45309",
+                    text="⚠ IFA natijasi RAQAM bo'ladi (KP). «Manfiy/Musbat» tanlovi faqat ekspress "
+                         "testlarda. Hozir laborant raqam kirita olmaydi.")
+            else:
+                self._ifa_lbl.config(
+                    foreground="#1F5FA8",
+                    text="IFA: natija raqam. Masalan «0-1.0 Manfiy (-), >1.0 Musbat (+)», birlik KP. "
+                         "«Javob variantlari» bo'sh qolsin.")
+        except Exception:
+            pass
+
+    def _ifa_namuna_qoy(self):
+        try:
+            import norma_seed
+            self.norma_var.set(norma_seed.IFA_KP_NORMA)
+            if not self.birlik_var.get().strip():
+                self.birlik_var.set(norma_seed.IFA_KP_BIRLIK)
+        except Exception:
+            self.norma_var.set("0-1.0 Manfiy (-), >1.0 Musbat (+)")
+        self.response_options_var.set("")
+        self._ifa_maslahat_yangila()
+
     def create_table_if_not_exists(self):
         """Tahlillar jadvalini yaratish (agar yo'q bo'lsa)"""
         conn = db_conn()
@@ -9529,12 +9612,25 @@ class TahlilKiritishOynasi:
     def create_ui(self):
         """UI yaratish"""
         title_label = tk.Label(
-            self.root, 
-            text="Tahlil Qo'shish",
-            font=("Arial", 16, "bold"),
+            self.root,
+            text=(f"Normani o'zgartirish: {self._tahrir_nomi}" if getattr(self, "_tahrir_nomi", None)
+                  else "Tahlil Qo'shish"),
+            font=("Arial", 14 if getattr(self, "_tahrir_nomi", None) else 16, "bold"),
+            wraplength=600,
             pady=10
         )
         title_label.pack()
+
+        # Tahrir rejimida: hozirgi norma (o'zgartirishdan oldingi holat) — _hozirgi_norma_yoz()
+        self._hozirgi_frame = tk.Frame(self.root, bg="#EEF4FB", highlightthickness=1,
+                                       highlightbackground="#B6CCE6")
+        self._hozirgi_lbl = tk.Label(self._hozirgi_frame, bg="#EEF4FB", fg="#1F3B5C", justify=tk.LEFT,
+                                     anchor="w", font=("Arial", 9), wraplength=590)
+        self._hozirgi_lbl.pack(fill=tk.X, padx=8, pady=5)
+        tk.Label(self._hozirgi_frame, bg="#EEF4FB", fg="#555", justify=tk.LEFT, anchor="w",
+                 font=("Arial", 8), wraplength=590,
+                 text="O'zgartirib «💾 Saqlash» ni bosing. Yangi norma shu tahlilning keyingi "
+                      "natijalari va blankalarida ishlatiladi.").pack(fill=tk.X, padx=8, pady=(0, 5))
         
         # Shakl aylanadigan ramkada (16 qator — noutbukda sig'maydi), CRUD tugmalari
         # pastga qotirilgan (button_frame) — 28.11.2026 tekshiruvi
@@ -9586,8 +9682,20 @@ class TahlilKiritishOynasi:
         ttk.Label(main_frame, text="Norma:", font=("Arial", 10)).grid(row=2, column=0, sticky=tk.W, pady=5)
         self.norma_entry = ttk.Entry(main_frame, textvariable=self.norma_var, width=40)
         self.norma_entry.grid(row=2, column=1, sticky=tk.EW, pady=5)
-        ttk.Label(main_frame, text="Masalan: 3.2-6.1 yoki E: 44-115, A: 44-97",
-                 font=("Arial", 8), foreground="gray").grid(row=3, column=1, sticky=tk.W)
+        _norma_izoh = ttk.Frame(main_frame)
+        _norma_izoh.grid(row=3, column=1, sticky=tk.EW)
+        ttk.Label(_norma_izoh, text="Masalan: 3.2-6.1  ·  Erkak: 44-115, Ayol: 44-97  ·  "
+                                    "<12 yosh: 0-10, >12 yosh: 2-25  ·  1-trimestr: 36-240",
+                 font=("Arial", 8), foreground="gray", wraplength=440,
+                 justify=tk.LEFT).grid(row=0, column=0, sticky=tk.W)
+        # IFA maslahati (guruh IFA bo'lganda ko'rinadi) — _ifa_maslahat_yangila()
+        self._ifa_frame = ttk.Frame(_norma_izoh)
+        self._ifa_frame.grid(row=1, column=0, sticky=tk.EW, pady=(2, 0))
+        self._ifa_lbl = ttk.Label(self._ifa_frame, font=("Arial", 8), wraplength=330, justify=tk.LEFT)
+        self._ifa_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(self._ifa_frame, text="IFA namunasini qo'yish",
+                   command=self._ifa_namuna_qoy).pack(side=tk.LEFT, padx=(6, 0))
+        self._ifa_frame.grid_remove()
 
         # Ogohlantirish — klinik xavotir chegarasi (past/baland). Bu qiymat
         # saqlanganda lab_quality.py "panic" ro'yxatiga qo'shiladi (DB override).
@@ -9665,6 +9773,15 @@ class TahlilKiritishOynasi:
         ttk.Label(main_frame, text="3-trimestr:", font=("Arial", 10)).grid(row=16, column=0, sticky=tk.W, pady=5)
         ttk.Entry(main_frame, textvariable=self.trimestr3_var, width=40).grid(row=16, column=1, sticky=tk.EW, pady=5)
 
+        # Yosh / Jins / Fazasikli / 1-3 trimestr maydonlari HECH QAYERDA o'qilmaydi — yosh, jins,
+        # trimestr NORMA matnining o'zida yoziladi («Erkak: 0-30, Ayol: 0-50», «<12 yosh: …»,
+        # «1-trimestr: …»). Bazada 180+ normaning birortasida ham to'ldirilmagan. Mijozni
+        # chalg'itmasin — yashiriladi; eski qatorda qiymat bo'lsa, ko'rsatiladi (2026-12-05).
+        self._eski_maydonlar = [w for w in main_frame.grid_slaves()
+                                if 10 <= int(w.grid_info().get("row", 0)) <= 16]
+        for _w in self._eski_maydonlar:
+            _w.grid_remove()
+
         # Hisob-kitobli tahlil (checkbox)
         is_calc_frame = ttk.Frame(main_frame)
         is_calc_frame.grid(row=17, column=0, columnspan=2, sticky=tk.W, pady=5)
@@ -9740,10 +9857,16 @@ class TahlilKiritishOynasi:
         button_frame = ttk.Frame(self.root, padding="10")
         button_frame.pack(side=tk.BOTTOM, fill=tk.X, before=self._shakl_tashqi)
         
-        ttk.Button(button_frame, text="[SAQLASH] Saqlash (CREATE/UPDATE)", command=self.save_or_update, width=25).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="🗑️ O'chirish (DELETE)", command=self.delete_tahlil, width=20).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="[YANGILANMOQDA] Yangilash (REFRESH)", command=self.refresh_tahlillar_list, width=20).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="[XATO] Tozalash", command=self.tozalash, width=15).pack(side=tk.LEFT, padx=5)
+        # Tugma nomlari oddiy (ilgari «[SAQLASH] Saqlash (CREATE/UPDATE)» — kesilib qolardi)
+        ttk.Button(button_frame, text="💾 Saqlash", command=self.save_or_update, width=14).pack(side=tk.LEFT, padx=5)
+        if getattr(self, "_tahrir_nomi", None):
+            ttk.Button(button_frame, text="Yopish", command=self.root.destroy, width=10).pack(side=tk.LEFT, padx=5)
+            ttk.Button(button_frame, text="🗑 Normani o'chirish", command=self.delete_tahlil,
+                       width=20).pack(side=tk.RIGHT, padx=5)
+        else:
+            ttk.Button(button_frame, text="🗑 O'chirish", command=self.delete_tahlil, width=13).pack(side=tk.LEFT, padx=5)
+            ttk.Button(button_frame, text="↻ Ro'yxatni yangilash", command=self.refresh_tahlillar_list, width=20).pack(side=tk.LEFT, padx=5)
+            ttk.Button(button_frame, text="✖ Tozalash", command=self.tozalash, width=12).pack(side=tk.LEFT, padx=5)
     
     def open_birliklar_oynasi(self):
         """Birliklar oynasini ochish"""
@@ -9780,7 +9903,29 @@ class TahlilKiritishOynasi:
             if not self.formula_var.get().strip():
                 messagebox.showwarning("Diqqat", "Hisob-kitobli tahlil uchun formula kiriting!")
                 return
-        
+
+        # IFA testi «Manfiy/Musbat» bo'lib saqlanmasin (mijozda Xlamidiya IgG IFA shunday
+        # bo'lib qolgan, laborant raqam kirita olmagan — 2026-12-05)
+        if self._ifa_sifat_holatidami():
+            try:
+                import norma_seed
+                _kp = norma_seed.IFA_KP_NORMA
+            except Exception:
+                _kp = "0-1.0 Manfiy (-), >1.0 Musbat (+)"
+            _j = messagebox.askyesnocancel(
+                "IFA tahlili",
+                f"«{self.tahlil_nomi_var.get().strip()}» — IFA tahlili. IFA natijasi RAQAM bilan "
+                f"beriladi (pozitivlik koeffitsiyenti, KP), «Manfiy/Musbat» tanlovi faqat ekspress "
+                f"testlarda bo'ladi.\n\n"
+                f"Raqamli normaga o'tkazib saqlansinmi?\n"
+                f"   Norma: {_kp}\n   Birlik: KP\n   Javob variantlari: (bo'sh)\n\n"
+                f"Ha — raqamli qilib saqlash\nYo'q — shu holicha saqlash\nBekor — saqlamaslik",
+                parent=self.root)
+            if _j is None:
+                return
+            if _j:
+                self._ifa_namuna_qoy()
+
         conn = db_conn()
         if not conn:
             messagebox.showerror("Xato", "Database'ga ulanib bo'lmadi!")
@@ -9985,10 +10130,14 @@ class TahlilKiritishOynasi:
             cursor.close()
             conn.close()
             
+            if getattr(self, "_tahrir_nomi", None):
+                _xabar("Saqlandi", f"«{tahlil_nomi}» normasi saqlandi:\n{norma_final or '—'}")
+                self._yop_va_xabar()
+                return
             _xabar("Muvaffaqiyat", f"[OK] Tahlil {action}!")
             self.tozalash()
             self.refresh_tahlillar_list()
-            
+
         except mysql.connector.errors.IntegrityError as e:
             messagebox.showerror("Xato", f"Takroriy nom!\n\nBu tahlil nomi allaqachon mavjud.")
             if 'conn' in locals():
@@ -10042,6 +10191,9 @@ class TahlilKiritishOynasi:
             conn.close()
             
             _xabar("Muvaffaqiyat", f"[OK] Tahlil o'chirildi: {tahlil_nomi}")
+            if getattr(self, "_tahrir_nomi", None):
+                self._yop_va_xabar()
+                return
             self.tozalash()
             self.refresh_tahlillar_list()
             
@@ -10058,6 +10210,19 @@ class TahlilKiritishOynasi:
     def bekor_qilish(self):
         """Bekor qilish"""
         self.tozalash()
+
+    def _yop_va_xabar(self):
+        """Tahrir rejimi: oynani yopib, asosiy jadvalni yangilaydi."""
+        cb = getattr(self, "_on_saved", None)
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+        if cb:
+            try:
+                cb()
+            except Exception as e:
+                print(f"[OGOHLANTIRISH] norma on_saved: {e}")
     
     def on_tahlil_selected(self, event=None):
         """Tahlil tanlanganda"""
@@ -10129,6 +10294,10 @@ class TahlilKiritishOynasi:
                 self.trimestr1_var.set(result.get('trimestr1', '') or "")
                 self.trimestr2_var.set(result.get('trimestr2', '') or "")
                 self.trimestr3_var.set(result.get('trimestr3', '') or "")
+                if any(v.get().strip() for v in (self.yosh_var, self.jins_var, self.fazasikli_var,
+                                                 self.trimestr1_var, self.trimestr2_var, self.trimestr3_var)):
+                    for _w in getattr(self, "_eski_maydonlar", []):
+                        _w.grid()
                 is_calc = result.get('is_calculated', False)
                 self.is_calculated_var.set(bool(is_calc))
                 self.formula_var.set(result.get('formula', '') or "")
@@ -17230,14 +17399,79 @@ Sana: {_sana_fmt}"""
                     pass
     
     def show_context_menu(self, event):
-        """Context menu ko'rsatish (o'ng tugma)"""
+        """Context menu ko'rsatish (o'ng tugma).
+
+        2026-12-05 (egasi): «Norma» ustunida o'ng tugma → «normani o'zgartirasizmi?»
+        → «Ha» bo'lsa shu tahlilning norma oynasi ochiladi («➕ Tahlil Kiritish» dan
+        tahlilni qidirib topish shart emas). Boshqa ustunlarda — menyu (ikkala yo'l
+        ham bor)."""
+        # O'ng tugma bosilgan qator tanlansin (ilgari faqat oldin tanlangan qator ishlardi)
+        row = self.tests_tree.identify_row(event.y)
+        if row:
+            self.tests_tree.selection_set(row)
+            self.tests_tree.focus(row)
         selection = self.tests_tree.selection()
         if not selection:
             return
-        
+        item = selection[0]
+        tahlil_nomi = self._qator_tahlil_nomi(item)
+
+        if self.tests_tree.identify_column(event.x) == "#5" and tahlil_nomi:
+            _v = self.tests_tree.item(item, "values")
+            _hozir = str(_v[4]).strip() if len(_v) > 4 else ""
+            if messagebox.askyesno(
+                    "Normani o'zgartirish",
+                    f"«{tahlil_nomi}» tahlilining normasini o'zgartirasizmi?\n\n"
+                    f"Hozirgi norma: {_hozir or '—'}",
+                    parent=self.root):
+                self.open_norma_tahrir(tahlil_nomi)
+            return
+
         menu = tk.Menu(self.root, tearoff=0)
         menu.add_command(label="Natijani Kiritish", command=self.show_result_input_popup)
+        if tahlil_nomi:
+            menu.add_separator()
+            menu.add_command(label="✏ Normani o'zgartirish…",
+                             command=lambda n=tahlil_nomi: self.open_norma_tahrir(n))
         menu.post(event.x_root, event.y_root)
+
+    def _qator_tahlil_nomi(self, item):
+        """Jadval qatoridan katalogdagi tahlil nomini topadi (komponent qatori — ota tahlil)."""
+        try:
+            tags = self.tests_tree.item(item, "tags") or ()
+            if tags:
+                tid = int(str(tags[0]).split("_")[0])
+                for t in (self.current_tests or []):
+                    if t.get("id") == tid:
+                        nom = (t.get("nomi") or t.get("test_name") or "").strip()
+                        if nom:
+                            return nom
+        except Exception:
+            pass
+        try:
+            v = self.tests_tree.item(item, "values")
+            nom = str(v[1]) if len(v) > 1 else ""
+            return nom.replace("└─", "").strip()
+        except Exception:
+            return ""
+
+    def open_norma_tahrir(self, tahlil_nomi):
+        """Bitta tahlilning norma oynasi (asosiy oynadan, o'ng tugma orqali)."""
+        try:
+            window = tk.Toplevel(self.root)
+            window.transient(self.root)
+
+            def _saqlandi():
+                try:
+                    self.load_tests()   # Norma ustuni yangi norma bilan qayta chiziladi
+                except Exception as e:
+                    print(f"[OGOHLANTIRISH] norma saqlangandan keyin yangilash: {e}")
+
+            TahlilKiritishOynasi(window, tahlil_nomi=tahlil_nomi, on_saved=_saqlandi)
+        except Exception as e:
+            messagebox.showerror("Xato", f"Norma oynasi ochilmadi: {e}")
+            import traceback
+            traceback.print_exc()
     
     def show_result_input_popup(self, event=None):
         """Natija kiritish popup oynasini ko'rsatish"""
