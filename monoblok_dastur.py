@@ -13247,7 +13247,7 @@ class MonoblokApp:
         ttk.Button(
             center_buttons, 
             text="Faqat Bazaga Saqlash", 
-            command=self.save_to_db,
+            command=self.faqat_saqlash,
             width=18
         ).pack(side=tk.LEFT, padx=3)
         
@@ -13287,7 +13287,7 @@ class MonoblokApp:
 
         # F2 va boshqa tezkor tugmalar
         self.root.bind("<F2>", lambda e: self.save_and_print())
-        self.root.bind("<Control-s>", lambda e: self.save_to_db())
+        self.root.bind("<Control-s>", lambda e: self.faqat_saqlash())
         self.root.bind("<Control-p>", lambda e: self.print_results())
     
     def _amal_qator_moslash(self, event=None):
@@ -22551,7 +22551,7 @@ Sana: {_sana_fmt}"""
             rcanv.unbind_all("<MouseWheel>")
             dialog.destroy()
             self.load_tests()
-            self.status_var.set("Qondan mazok (morfologiya) natijasi saqlandi")
+            self.status_var.set("Qondan mazok (morfologiya) natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -22700,11 +22700,12 @@ Sana: {_sana_fmt}"""
                     vals = list(t_data['values'])
                     vals[3] = natija_str  # Natija ustuni (index 3)
                     vals[2] = "[OK] Tayyor"  # Status
-                    self.tests_tree.item(tree_item, values=vals, tags=('tayyor',))
+                    self.tests_tree.item(tree_item, values=vals,
+                                         tags=self._teg_holat(t_data['tags'], 'tayyor'))
                     break
 
             dialog.destroy()
-            self.status_var.set(f"Ginekologik surtma natijasi saqlandi")
+            self.status_var.set(f"Ginekologik surtma natijasi kiritildi — bazaga saqlash uchun F2")
 
         def bekor():
             dialog.destroy()
@@ -22725,6 +22726,17 @@ Sana: {_sana_fmt}"""
     # ─────────────────────────────────────────────────────────────────────────
     #  YORDAMCHI METOD: JSON natijani saqlash va treeview yangilash
     # ─────────────────────────────────────────────────────────────────────────
+    _HOLAT_TEGLARI = ('kutilmoqda', 'tayyor', 'saqlandi', 'chop_etildi')
+
+    def _teg_holat(self, teglar, holat):
+        """Qator teglarida faqat HOLATNI almashtiradi; test_id tegi (birinchi) qoladi.
+
+        2026-12-10: formalar (brutsellyoz, najas, TORCH ...) teglarni ('tayyor',) bilan
+        almashtirib, test_id ni o'chirardi. Natijada save_to_db qatorni topolmay, natija
+        bazaga tushgan bo'lsa ham «[OK] Tayyor» turib qolardi — saqlanmagandek."""
+        qoldi = [t for t in (teglar or ()) if str(t) not in self._HOLAT_TEGLARI]
+        return tuple(qoldi[:1] + [holat] + qoldi[1:])
+
     def _save_test_result_to_tree(self, test_id, result_json, natija_str):
         """JSON natijani test_results ga va treeview ga saqlash."""
         self.test_results[test_id] = result_json
@@ -22737,7 +22749,8 @@ Sana: {_sana_fmt}"""
                 vals = list(t_data['values'])
                 vals[3] = natija_str
                 vals[2] = "[OK] Tayyor"
-                self.tests_tree.item(tree_item, values=vals, tags=('tayyor',))
+                self.tests_tree.item(tree_item, values=vals,
+                                     tags=self._teg_holat(t_data['tags'], 'tayyor'))
                 break
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -22993,7 +23006,7 @@ Sana: {_sana_fmt}"""
             natija_str = f"Leyk:{data.get('leykot','')}, Gonok:{data.get('gonok','')}"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Urologik surtma natijasi saqlandi")
+            self.status_var.set("Urologik surtma natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23081,7 +23094,7 @@ Sana: {_sana_fmt}"""
             natija_str = f"Xeddelson:{data['xeddelson_natija']}, Rayta:{data['rayta_natija']}"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Brusellyoz natijasi saqlandi")
+            self.status_var.set("Brusellyoz natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23288,7 +23301,7 @@ Sana: {_sana_fmt}"""
                 natija_str = f"Konsist:{data.get('konsistensiya','')}, {data.get('rangi','')}"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Najas tahlili natijasi saqlandi")
+            self.status_var.set("Najas tahlili natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23403,7 +23416,7 @@ Sana: {_sana_fmt}"""
             for pid in peps_ids:
                 self._save_test_result_to_tree(pid, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Pepsinogen natijasi saqlandi")
+            self.status_var.set("Pepsinogen natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23483,7 +23496,7 @@ Sana: {_sana_fmt}"""
             natija_str = f"Leyk:{data.get('leykot','')}, Eritr:{data.get('eritr','')}"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Nechiporenko tahlili natijasi saqlandi")
+            self.status_var.set("Nechiporenko tahlili natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23625,7 +23638,7 @@ Sana: {_sana_fmt}"""
             natija_str = f"Jami diurez: {data.get('jami_diurez','')} ml"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Zimnitskiy tahlili natijasi saqlandi")
+            self.status_var.set("Zimnitskiy tahlili natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -23850,7 +23863,7 @@ Sana: {_sana_fmt}"""
             self._save_test_result_to_tree(test_id, result_json, natija_str or "Kiritilgan")
             dialog.destroy()
             self.load_tests()
-            self.status_var.set("GTT natijasi saqlandi")
+            self.status_var.set("GTT natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="\u2714 Saqlash (Enter)", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -24154,7 +24167,7 @@ Sana: {_sana_fmt}"""
                           f"a-faol:{a_foiz}%")
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("Spermogramma natijasi saqlandi")
+            self.status_var.set("Spermogramma natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -24296,7 +24309,7 @@ Sana: {_sana_fmt}"""
             natija_str = ("Musbat: " + ", ".join(pos)) if pos else "Barchasi Manfiy (-)"
             self._save_test_result_to_tree(test_id, result_json, natija_str)
             dialog.destroy()
-            self.status_var.set("TORCH natijasi saqlandi")
+            self.status_var.set("TORCH natijasi kiritildi — bazaga saqlash uchun F2")
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
@@ -28144,6 +28157,13 @@ Sana: {_sana_fmt}"""
             print(f"[OGOHLANTIRISH] Kritik qiymat tekshiruvida xato: {e}")
         return self._kritik_matn
 
+    def faqat_saqlash(self):
+        """«Faqat Bazaga Saqlash» (Ctrl+S): saqlangach yashil xabar — bosish shart emas."""
+        self._saqlangan_soni = 0
+        if self.save_to_db() and self._saqlangan_soni:
+            _xabar("Saqlandi", f"✅ Bazaga saqlandi ({self._saqlangan_soni} ta natija)",
+                   parent=self.root)
+
     def save_to_db(self):
         """Natijalarni bazaga saqlash - mustaqil connection bilan
         Returns: True if successful, False otherwise
@@ -28406,6 +28426,7 @@ Sana: {_sana_fmt}"""
                 print(f"[OGOHLANTIRISH] {len(skipped_tests)} ta natija saqlanmadi:")
                 for s in skipped_tests:
                     print(s)
+            self._saqlangan_soni = saved_count
             self.status_var.set(f"[OK] Bazaga saqlandi ({saved_count} ta natija)")
             self.is_saved = True
             # Hamma natija bazaga tushdi — endi "saqlanmagan" belgilari kerak emas
@@ -28436,8 +28457,8 @@ Sana: {_sana_fmt}"""
                     continue
                 if _tid in self.test_results and self.test_results[_tid]:
                     _vals[2] = "Saqlandi"
-                    _new_tags = tuple('saqlandi' if t in ('tayyor', 'kutilmoqda') else t for t in _tags)
-                    self.tests_tree.item(_item, values=_vals, tags=_new_tags)
+                    self.tests_tree.item(_item, values=_vals,
+                                         tags=self._teg_holat(_tags, 'saqlandi'))
 
             # ── KRITIK QIYMAT (panic value) — saqlangandan KEYIN ─────────
             # Oyna chiqmaydi — faqat pastki holat qatorida ko'rinadi.
