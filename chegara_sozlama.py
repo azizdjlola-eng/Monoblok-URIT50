@@ -177,7 +177,7 @@ def ochish_oyna(parent):
          ("name", "Nomi", 200, False), ("unit", "Birlik", 80, False),
          ("low", "Past (kritik)", 100, False), ("high", "Baland (kritik)", 100, False)],
         KORSAT, _toza(pf), faqat_oqish=("katalog",),
-        yordam="Past / Baland — shundan past yoki baland natija KRITIK (vrachga darhol xabar).")
+        yordam="Past / Baland — shundan past yoki baland natija KRITIK (pastki holat qatorida ko'rinadi).")
 
     # 2) Delta-check
     t2 = ttk.Frame(nb, padding=6)

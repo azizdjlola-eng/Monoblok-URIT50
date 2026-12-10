@@ -221,14 +221,21 @@ def boshqa_filial(conn, order_id):
     Fail-safe qoidalar — shubha bo'lsa "o'zimizniki" deb qaraladi, ya'ni
     blanka avvalgidek chop etiladi:
       • buyurtmaning filial_id si NULL (eski yozuv)      → o'zimizniki
-      • mahalliy filial_id ni aniqlab bo'lmadi (NOMA_LUM) → o'zimizniki
+      • mahalliy filial_id ni aniqlab bo'lmadi (NOMA_LUM) → o'zimizniki (EXE da);
+        KODDAN ishlayotgan bo'lsa — asosiy laboratoriya deb qaraladi
       • ikkalasi teng                                     → o'zimizniki
+
+    NEGA KODDAN = ASOSIY (2026-12-10): qoida — asosiyda dastur koddan, filialda EXE.
+    Asosiy kompyuterlarda filial.txt yo'q, Monoblok papkasida local_settings.json ham
+    yo'q edi → filial belgisi asosiyda HECH QACHON yonmasdi.
     """
     buyurtma_fid = buyurtma_filial_id(conn, order_id)
     if buyurtma_fid is None:
         return False, ""
 
     mahalliy = mahalliy_filial_id()
+    if mahalliy is NOMA_LUM and not getattr(sys, "frozen", False):
+        mahalliy = ASOSIY_FILIAL_ID
     if mahalliy is NOMA_LUM or int(mahalliy) == int(buyurtma_fid):
         return False, ""
 

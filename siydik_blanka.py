@@ -74,6 +74,8 @@ DEFAULT_MIKRO = [
     _m("TEC", "Epiteliy: o'tuvchi", "manfiy", "preparatda"),
     _m("RTEC", "Epiteliy: buyrak", "manfiy", "preparatda"),
     _m("WBC", "Leykotsitlar", "0-7", "ko'ruv maydonida"),
+    # Siydikda qon ko'p bo'lsa — foizda (masalan 0.01%); faqat kiritilsa blankada chiqadi
+    dict(_m("QON", "Siydikda qon miqdori", "manfiy", "foiz"), korsat="natija"),
     _m("RBC-D", "Eritrotsitlar: o'zgargan", "1-2", "ko'ruv maydonida"),
     _m("RBC-U", "Eritrotsitlar: o'zgarmagan", "0-1", "ko'ruv maydonida"),
     _m("CAST", "Silindrlar", "manfiy", "preparatda"),
@@ -143,7 +145,15 @@ def _toza_royxat(raw, standart):
     qs = [_toza_qator(q) for q in raw if isinstance(q, dict)]
     qs = [q for q in qs if q["kod"]]
     bor = {q["kod"] for q in qs}
-    return qs + [dict(q) for q in standart if q["kod"] not in bor]
+    qoldi = [dict(q) for q in standart if q["kod"] not in bor]
+    # «Siydikda qon miqdori» keyin qo'shilgan (2026-12-10): eski saqlangan sozlamada
+    # ham jadval oxiriga emas, eritrotsitlar oldiga tushsin.
+    qon = next((q for q in qoldi if q["kod"] == "QON"), None)
+    joy = next((i for i, q in enumerate(qs) if q["kod"] in ("RBC-D", "RBC-U")), None)
+    if qon is not None and joy is not None:
+        qoldi.remove(qon)
+        qs.insert(joy, qon)
+    return qs + qoldi
 
 
 def _toza(raw) -> dict:
@@ -236,6 +246,41 @@ def kimyoviy_qatorlar(vals: dict, s: dict = None) -> list:
     return out
 
 
+# Ko'p qon / ko'p leykotsit: ko'ruv maydonida sanab bo'lmaydi (egasi talabi, 2026-12-10)
+TOLIQ_QOPLAGAN = "ko'ruv maydonini to'liq qoplagan"
+MLN_LEYKOTSIT = "1 ml da 1 mln dan ko'p"
+KOP_VARIANTLAR = {
+    "WBC": [MLN_LEYKOTSIT, TOLIQ_QOPLAGAN],
+    "RBC-D": [TOLIQ_QOPLAGAN],
+    "RBC-U": [TOLIQ_QOPLAGAN],
+}
+_KOP_RE = re.compile(r"\bmln\b|mill?ion|milyon|млн|миллион|qopla|покрыв|сплош|behisob|juda ko.?p", re.I)
+
+
+def mikro_moslash(q: dict) -> dict:
+    """Qon/leykotsit foizda («70%») yoki «millionda ko'p», «to'liq qoplagan» deb yozilsa —
+    qatorning norma/birligi shunga moslanadi va natija QIZIL bo'ladi ("qizil": True).
+    Aks holda «0.01%» yoki «1 mln» ichidagi son ko'ruv maydonidagi norma (0-1, 0-7)
+    bilan solishtirilib, blankada NORMADAGI natija bo'lib ko'rinardi."""
+    if q.get("kod") not in ("QON", "WBC", "RBC-D", "RBC-U"):
+        return q
+    v = str(q.get("natija") or "").strip()
+    if v in ("", "-"):
+        return q
+    if q["kod"] == "QON" and re.fullmatch(r"[<>~≈]?\s*\d+(?:[.,]\d+)?", v):
+        v = q["natija"] = v + "%"
+    if "%" in v or "foiz" in v.lower():
+        q["qizil"] = bool(_son(v))
+        q["birlik"] = "foiz"
+        if q["kod"] != "QON":
+            q["norma"] = "-"
+    elif _KOP_RE.search(v):
+        q["qizil"] = True
+        if not re.search(r"qopla|покрыв|сплош", v, re.I):
+            q["norma"] = q["birlik"] = "-"      # "millionda ko'p" — ko'ruv maydonida emas
+    return q
+
+
 def mikro_qatorlar(vals: dict, s: dict = None) -> list:
     s = s or sozlama()
     out = []
@@ -245,7 +290,7 @@ def mikro_qatorlar(vals: dict, s: dict = None) -> list:
         if _korinadimi(q, nat if nat != "-" else "", DEFAULT_MIKRO_KODLAR):
             r = dict(q)
             r["natija"] = nat
-            out.append(r)
+            out.append(mikro_moslash(r))
     return out
 
 

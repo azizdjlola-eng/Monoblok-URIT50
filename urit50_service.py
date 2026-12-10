@@ -215,68 +215,34 @@ def get_microscopy_values(leu_value: str, bld_value: str) -> dict:
         }
     """
     
-    # === LEU (Leykositlar) mapping ===
-    leu_clean = leu_value.strip().upper()
-    
-    # WBC qiymati va qizil rang
-    wbc_value = "4-5"  # Default
-    wbc_red = False
-    
-    if "0" in leu_clean or "+-" in leu_clean or "+/-" in leu_clean:
-        # 0 CELL/µL yoki +/- (15 CELL/µL)
-        if "0 " in leu_clean or "0CEL" in leu_clean.replace(" ", ""):
-            wbc_value = "4-5"
-            wbc_red = False
-        elif "15" in leu_clean:
-            wbc_value = "10-15"
-            wbc_red = False
-    elif "+1" in leu_clean or "70" in leu_clean:
-        # +1     70 CELL/µL
-        wbc_value = "50-60"
-        wbc_red = False
-    elif "+2" in leu_clean or "125" in leu_clean:
-        # +2    125 CELL/µL
-        wbc_value = "100-125"
-        wbc_red = True  # QIZIL!
-    elif "+3" in leu_clean or "500" in leu_clean:
-        # +3    500 CELL/µL
-        wbc_value = "300-400"
-        wbc_red = True  # QIZIL!
-    
-    # === BLD (Qon/Eritrositlar) mapping ===
-    bld_clean = bld_value.strip().upper()
-    
-    # RBC-D va RBC-U qiymatlari (o'zgaruvchilar underscore bilan, lekin return qilishda tire bilan)
-    rbc_d_value = "1-2"  # Default (o'zgargan)
-    rbc_u_value = "0-1"  # Default (o'zgarmagan)
-    rbc_red = False
-    
-    if "0" in bld_clean and ("CELL" in bld_clean or " 0 " in bld_clean):
-        # 0 CELL/µL
-        rbc_d_value = "1-2"
-        rbc_u_value = "0-1"
-        rbc_red = False
-    elif "10" in bld_clean or "+/-" in bld_clean or "+-" in bld_clean:
-        # +/-   10 CELL/µL
-        rbc_d_value = "8-10"
-        rbc_u_value = "1-2"
-        rbc_red = False
-    elif "25" in bld_clean or ("+1" in bld_clean or "+ " in bld_clean):
-        # +      25 CELL/µL
-        rbc_d_value = "15-20"
-        rbc_u_value = "3-4"
-        rbc_red = True  # QIZIL!
-    elif "80" in bld_clean or "+2" in bld_clean:
-        # +2      80 CELL/µL
-        rbc_d_value = "40-50"
-        rbc_u_value = "5-10"
-        rbc_red = True  # QIZIL!
-    elif "200" in bld_clean or "+3" in bld_clean:
-        # +3      200 CELL/µL
-        rbc_d_value = "100-120"
-        rbc_u_value = "10-20"
-        rbc_red = True  # QIZIL!
-    
+    # Daraja (0 / ± / +1 / +2 / +3) — avval BELGI, bo'lmasa SON bo'yicha aniqlanadi.
+    # ESKI XATO (2026-12-10 da tuzatildi): "0" belgisi matnda qidirilardi va "70", "500",
+    # "80", "200" ichidagi nolga ham mos kelardi — eng kuchli leykotsit (+3) va qon (+3)
+    # blankada NORMA bo'lib chiqardi.
+    def _daraja(xom, chegaralar):
+        x = (xom or "").strip().upper()
+        if "+/-" in x or "+-" in x or "±" in x:
+            return 1
+        m = re.search(r"\+\s*([1-4])(?!\d)", x) or re.search(r"(?<!\d)([1-4])\s*\+", x)
+        if m:
+            return min(int(m.group(1)), 3) + 1
+        m = re.search(r"\d+(?:[.,]\d+)?", x)
+        if not m:
+            return min(x.count("+"), 3) + 1 if "+" in x else 0
+        son = float(m.group(0).replace(",", "."))
+        return sum(1 for c in chegaralar if son >= c)
+
+    # LEU: 15 / 70 / 125 / 500 leyk/mkl
+    wbc_value, wbc_red = [("4-5", False), ("10-15", False), ("50-60", False),
+                          ("100-125", True), ("300-400", True)][
+        _daraja(leu_value, (10, 50, 100, 400))]
+
+    # BLD: 10 / 25 / 80 / 200 erit/mkl  →  RBC-D (o'zgargan), RBC-U (o'zgarmagan)
+    rbc_d_value, rbc_u_value, rbc_red = [
+        ("1-2", "0-1", False), ("8-10", "1-2", False), ("15-20", "3-4", True),
+        ("40-50", "5-10", True), ("100-120", "10-20", True)][
+        _daraja(bld_value, (5, 20, 60, 150))]
+
     # === Epiteliy (har doim standart) ===
     sec_value = "2-3"
     tec_value = "-"

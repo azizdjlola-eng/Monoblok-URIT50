@@ -4029,8 +4029,8 @@ def create_urine_full_table_in_doc(doc: Document, result_data, order_info: dict,
     for _mq in _sb.mikro_qatorlar(mikro, _ss):
         kod, nomi, norma, birlik, val = _mq["kod"], _mq["nom"], _mq["norma"], _mq["birlik"], _mq["natija"]
         is_sec = (kod == 'SEC')
-        if not val:
-            color = RGBColor(0xFF, 0x00, 0x00)  # bo'sh natija qizil
+        if not val or _mq.get("qizil"):
+            color = RGBColor(0xFF, 0x00, 0x00)  # bo'sh natija / ko'p qon, ko'p leykotsit — qizil
         else:
             color = _get_value_color_for_norma(val, norma, is_sec)
         _qator_yoz(tbl2, [nomi, _mq["qisqa"], val or '-', norma, birlik], color, bool(val))
@@ -11074,6 +11074,7 @@ def filial_mijozi_tekshir(order_id):
     OLINGAN joyda chiqadi. Boshqa filial mijozi bo'lsa bu kompyuterda chop
     ETILMAYDI — bemor u yerda emas, qog'oz behuda ketardi. Natija baribir:
       • bazaga saqlanadi va sinxron bilan o'sha filialga boradi,
+      • blanka + PDF yaratiladi (2026-12-10; qog'oz — zarur bo'lsa tugma bilan),
       • bemorga SMS ketadi (u Telegram botdan yuklab oladi).
 
     FAIL-SAFE: modul topilmasa yoki xato bo'lsa (False, "") qaytadi — ya'ni
@@ -13261,6 +13262,7 @@ class MonoblokApp:
             relief=tk.RAISED, bd=3, cursor="hand2"
         )
         save_print_btn.pack(side=tk.LEFT, padx=8)
+        self._save_print_btn = save_print_btn
         
         def on_enter(e): save_print_btn.config(bg="#1B5E20")
         def on_leave(e): save_print_btn.config(bg="#2E7D32")
@@ -15241,6 +15243,14 @@ class MonoblokApp:
         # Tahlillarni yuklash
         self.load_tests()
     
+    def _f2_tugma_moslash(self, filial):
+        """F2 tugmasi yozuvi: filial analizida qog'oz chiqmaydi — tugma ham shuni aytsin."""
+        try:
+            self._save_print_btn.config(
+                text="Saqlash + Blanka (F2)" if filial else "Chop Etish va Saqlash (F2)")
+        except Exception:
+            pass
+
     def display_patient_info(self, data):
         """Bemor ma'lumotlarini ko'rsatish"""
         self.patient_info.config(state=tk.NORMAL)
@@ -15297,23 +15307,24 @@ Sana: {_sana_fmt}"""
         self.patient_info.tag_config('filial_tag', foreground='white', background='#C0392B',
                                      font=('Arial', 11, 'bold'))
 
-        self.patient_info.insert(tk.END, info.strip(), 'normal_tag')
+        self.patient_info.tag_config('filial_izoh_tag', foreground='#C0392B',
+                                     font=('Arial', 10, 'bold'))
 
-        # ── FILIAL MIJOZI belgisi ────────────────────────────────────────
-        # Laborant birinchi qarashda ko'rsin: bu bemor boshqa filialda
-        # ro'yxatga olingan, demak qog'oz blanka SHU YERDA chiqmaydi
-        # (filial_mijozi_tekshir() izohiga qarang).
-        try:
-            _boshqa, _fnomi = filial_mijozi_tekshir(data.get('order_id'))
-            if _boshqa:
-                self.patient_info.insert(
-                    tk.END, f"\n\n  🏥 FILIAL MIJOZI: {_fnomi}  ", 'filial_tag')
-                self.patient_info.insert(
-                    tk.END, "\n  Blanka shu yerda CHOP ETILMAYDI — bemor o'sha "
-                            "filialda oladi.\n  Natija sinxron bilan boradi + "
-                            "bemorga SMS ketadi.", 'warning_tag')
-        except Exception as _fe:
-            print(f"[OGOHLANTIRISH] Filial belgisi ko'rsatilmadi: {_fe}")
+        # ── FILIAL ANALIZI belgisi (egasi, 2026-12-10) ───────────────────
+        # Boshqa filialda (masalan «Yangi bolnitsa») ro'yxatga olingan bemor:
+        # eng TEPADA qizil yozuv — laborant birinchi qarashda ko'rsin. Qog'oz shu
+        # yerda kerak emas: natija bazaga + blanka PDF (bemor Telegram'dan oladi).
+        _boshqa, _fnomi = filial_mijozi_tekshir(data.get('order_id'))
+        if _boshqa:
+            self.patient_info.insert(
+                tk.END, f" 🏥 FILIAL ANALIZI \n {_fnomi or 'Filial'} \n", 'filial_tag')
+            self.patient_info.insert(
+                tk.END, "Blanka shakllantiriladi va bazaga saqlanadi "
+                        "(Telegram uchun). Qog'oz faqat zarur bo'lsa chiqariladi.\n\n",
+                'filial_izoh_tag')
+        self._f2_tugma_moslash(_boshqa)
+
+        self.patient_info.insert(tk.END, info.strip(), 'normal_tag')
 
         # Menstrual sikl va klinik ma'lumotlarini qo'shimcha ko'rsatish
         has_special = (emizikli or is_emizikli_from_note or cycle_day or cycle_note
@@ -16371,6 +16382,7 @@ Sana: {_sana_fmt}"""
         self.patient_info.config(state=tk.NORMAL)
         self.patient_info.delete(1.0, tk.END)
         self.patient_info.config(state=tk.DISABLED)
+        self._f2_tugma_moslash(False)
         # Tahlillarni tozalash
         for item in self.tests_tree.get_children():
             self.tests_tree.delete(item)
@@ -19670,6 +19682,101 @@ Sana: {_sana_fmt}"""
                        command=win.destroy).pack(side=tk.RIGHT, padx=4)
             win.focus_set()
 
+        # ── Ko'p qon: foizda kiritish (siydikda qon %, o'zgargan / o'zgarmagan %) ──
+        def _qon_foiz_oynasi():
+            def _bor(kod):
+                m = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*%?\s*",
+                                 entry_vars[kod].get() if kod in entry_vars else "")
+                return m.group(1) if m else ""
+
+            def _bor_foiz(kod):
+                return _bor(kod) if kod in entry_vars and "%" in entry_vars[kod].get() else ""
+
+            win = tk.Toplevel(popup)
+            win.title("Siydikda qon — foizda")
+            win.resizable(False, False)
+            win.transient(popup)
+            tk.Label(win, text="🩸 Siydikda qon ko'p — foizda yozish", font=("Arial", 11, "bold"),
+                     bg="#B71C1C", fg="white").pack(fill=tk.X, ipady=7)
+            f = tk.Frame(win, padx=14, pady=10)
+            f.pack(fill=tk.X)
+            v_qon = tk.StringVar(value=_bor("QON") or "0.01")
+            v_d = tk.StringVar(value=_bor_foiz("RBC-D"))
+            v_u = tk.StringVar(value=_bor_foiz("RBC-U"))
+            entlar = []
+            for r, (matn, v) in enumerate((
+                    ("Siydikda qon miqdori:", v_qon),
+                    ("Eritrotsitlar — o'zgargan:", v_d),
+                    ("Eritrotsitlar — o'zgarmagan:", v_u))):
+                tk.Label(f, text=matn, font=("Arial", 10), anchor="w").grid(
+                    row=r, column=0, sticky="w", pady=4)
+                e = tk.Entry(f, textvariable=v, width=10, font=("Arial", 11),
+                             relief=tk.SOLID, borderwidth=1)
+                e.grid(row=r, column=1, padx=8)
+                tk.Label(f, text="%", font=("Arial", 10)).grid(row=r, column=2)
+                entlar.append(e)
+
+            def _son(v):
+                try:
+                    return float(v.get().strip().replace(",", "."))
+                except ValueError:
+                    return None
+
+            def _qoldiq(*_a):            # o'zgargan 70 → o'zgarmagan 30
+                d = _son(v_d)
+                if d is not None and 0 <= d <= 100:
+                    v_u.set(f"{100 - d:g}")
+            v_d.trace_add("write", _qoldiq)
+
+            xato = tk.Label(win, text="", fg="#B00020", font=("Arial", 9, "bold"))
+            xato.pack(fill=tk.X)
+
+            def _ok(_e=None):
+                qon, d, u = _son(v_qon), _son(v_d), _son(v_u)
+                if qon is None or not 0 < qon <= 100:
+                    xato.config(text="Siydikda qon foizini yozing (masalan 0.01)")
+                    entlar[0].focus_set()
+                    return
+                if d is None or u is None or d < 0 or u < 0 or abs(d + u - 100) > 0.01:
+                    xato.config(text="O'zgargan + o'zgarmagan = 100% bo'lishi kerak")
+                    entlar[1].focus_set()
+                    return
+                for kod, son in (("QON", qon), ("RBC-D", d), ("RBC-U", u)):
+                    if kod in entry_vars:
+                        # :g emas — 0.00001 "1e-05" bo'lib qolmasin
+                        entry_vars[kod].set(f"{son:.6f}".rstrip("0").rstrip(".") + "%")
+                win.destroy()
+
+            bf = tk.Frame(win, pady=8)
+            bf.pack(fill=tk.X)
+            tk.Button(bf, text="  Tasdiqlash  ", command=_ok, bg="#28a745", fg="white",
+                      font=("Arial", 10, "bold"), cursor="hand2").pack(side=tk.RIGHT, padx=10)
+            ttk.Button(bf, text="Bekor qilish", command=win.destroy).pack(side=tk.RIGHT)
+            win.bind("<Return>", _ok)
+            win.bind("<Escape>", lambda e: win.destroy())
+
+            def _yopildi(e):
+                if e.widget is win:
+                    try:
+                        popup.grab_set()      # siydik oynasi yana modal bo'lsin
+                    except Exception:
+                        pass
+            win.bind("<Destroy>", _yopildi)
+            win.update_idletasks()
+            win.geometry(f"+{popup.winfo_rootx() + 420}+{popup.winfo_rooty() + 180}")
+            win.grab_set()
+            entlar[1].focus_set()
+
+        def _kop_menyu(tugma, kod, var):
+            """WBC / RBC qatoridagi ▼: ko'p bo'lganda tayyor yozuvlar."""
+            mn = tk.Menu(popup, tearoff=0)
+            for t in _sb.KOP_VARIANTLAR.get(kod, ()):
+                mn.add_command(label=t, command=lambda t=t: var.set(t))
+            if kod != "WBC":
+                mn.add_separator()
+                mn.add_command(label="Foizda yozish (0.01% qon ...)", command=_qon_foiz_oynasi)
+            mn.tk_popup(tugma.winfo_rootx(), tugma.winfo_rooty() + tugma.winfo_height())
+
         # ── Har bir mikroskopiya qatori ───────────────────────────────────
         for idx, (code, label, norma, birlik) in enumerate(MIKRO_FIELDS):
             # Qiymatni aniqlash: saqlangan → avtomatik
@@ -19714,6 +19821,17 @@ Sana: {_sana_fmt}"""
                     command=lambda v=var, it=pick_items, ti=pick_title:
                         _open_picker(ti, it, v)
                 ).pack(side=tk.LEFT, padx=(0, 4))
+            elif code in ('QON', 'WBC', 'RBC-D', 'RBC-U') and not _mikro_variant.get(code):
+                # Ko'p qon / ko'p leykotsit: foizda yoki so'z bilan ham yoziladi
+                ent = tk.Entry(row, textvariable=var, width=26, font=("Arial", 9),
+                               fg=ab_fg, relief=tk.SOLID, borderwidth=1)
+                ent.pack(side=tk.LEFT, padx=(4, 1))
+                ent.bind('<MouseWheel>', _wheel)
+                _kt = tk.Button(row, text=" % " if code == 'QON' else " ▼ ", font=("Arial", 8),
+                                relief=tk.RAISED, bg="#fde0e0", cursor="hand2")
+                _kt.configure(command=_qon_foiz_oynasi if code == 'QON' else
+                              (lambda t=_kt, c=code, v=var: _kop_menyu(t, c, v)))
+                _kt.pack(side=tk.LEFT, padx=(0, 4))
             elif _mikro_variant.get(code):
                 # Sozlamada tanlov variantlari berilgan qator (masalan Trixomonadalar)
                 ent = ttk.Combobox(row, textvariable=var, width=14, values=_mikro_variant[code])
@@ -27065,19 +27183,24 @@ Sana: {_sana_fmt}"""
         dialog.protocol("WM_DELETE_WINDOW", _on_dialog_destroy)
         dialog.focus_set()
     
-    def create_blanks(self):
-        """Blankalar yaratish - bitta bosilishda ishlaydi"""
+    def create_blanks(self, filial="", tekshirilgan=False):
+        """Blankalar yaratish - bitta bosilishda ishlaydi
+
+        filial — FILIAL ANALIZI (filial nomi): blanka + PDF (Telegram) yaratiladi, lekin
+        Word ochilmaydi va qog'ozga chiqmaydi — kerak bo'lsa yashil xabardagi tugmadan.
+        tekshirilgan — chala natija / saqlanmagan natija so'rovlari allaqachon o'tgan.
+        """
         if not self.current_order_id:
             messagebox.showwarning("Diqqat", "Avval bemor ma'lumotlarini yuklang")
             return
 
         # Natijasi kiritilmagan / chala tahlillar bo'lsa — ogohlantirish + tasdiqlash
-        if not self._confirm_incomplete_tests("Blanka yaratish"):
+        if not tekshirilgan and not self._confirm_incomplete_tests("Blanka yaratish"):
             self.status_var.set("[TO'XTATILDI] Avval tahlil natijalarini kiriting")
             return
 
         # Bazaga tushmagan natija bo'lsa — "saqlaymi?" (Yo'q = test rejimi)
-        if not self._confirm_unsaved_before_blank("Blanka yaratish"):
+        if not tekshirilgan and not self._confirm_unsaved_before_blank("Blanka yaratish"):
             return
 
         # ── FON OQIMIDA YARATISH + YASHIL XABAR (19.10.2026) ──────────────
@@ -27190,11 +27313,22 @@ Sana: {_sana_fmt}"""
             # Blanka avtomatik ochiladi (egasi talabi, 19.10.2026) — tugmani
             # bosish shart emas. «Qayta ochish» — Word yopib yuborilsa.
             # (F2 / print_results bu yerdan o'tmaydi — u oynasiz chop etadi.)
-            _ochish()
+            # FILIAL ANALIZI: Word ochilmaydi, qog'oz chiqmaydi — faqat tugmalar.
+            if filial:
+                self.status_var.set(f"[FILIAL] Saqlandi, blanka {soz} (qog'ozga chiqarilmadi) - "
+                                    f"{datetime.now().strftime('%H:%M:%S')}"
+                                    + getattr(self, '_kritik_matn', ''))
+                matn = (f"🏥 FILIAL ANALIZI — {filial}\n✅ Blanka {soz}, Telegram uchun PDF "
+                        f"tayyorlanmoqda\n{nomlar}\nQog'ozga chiqarilmadi.")
+                tugmalar = [("📂 Ochish", _ochish),
+                            ("🖨 Qog'ozga chiqarish",
+                             lambda fayllar=tuple(created[:5]): self._filial_qogozga(fayllar))]
+            else:
+                _ochish()
+                tugmalar = [("📂 Qayta ochish", _ochish)]
             try:
                 from oyna_xabar import toast
-                toast(self.root, matn, davomiylik_ms=6000,
-                      tugmalar=[("📂 Qayta ochish", _ochish)])
+                toast(self.root, matn, davomiylik_ms=6000, tugmalar=tugmalar)
             except Exception as e:
                 print(f"[OGOHLANTIRISH] Yashil xabar ko'rsatilmadi: {e}")
 
@@ -27206,8 +27340,17 @@ Sana: {_sana_fmt}"""
                         _ord_date = datetime.strptime(str(sana_vaqt)[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
                     except Exception:
                         pass
+                def _pdf(fp, sana=_ord_date):
+                    # Filial bemori natijasini FAQAT Telegram'dan oladi — PDF
+                    # chiqmasa jim qolmaymiz.
+                    if not save_pdf_to_onedrive(fp, sana) and filial:
+                        self.root.after(0, lambda: messagebox.showwarning(
+                            "Filial analizi",
+                            "Blanka yaratildi, lekin Telegram uchun PDF CHIQMADI:\n"
+                            f"{os.path.basename(fp)}\n\n"
+                            "«Blanka Yaratish» ni qayta bosing."))
                 for _fp in created[:5]:
-                    threading.Thread(target=save_pdf_to_onedrive, args=(_fp, _ord_date), daemon=True).start()
+                    threading.Thread(target=_pdf, args=(_fp,), daemon=True).start()
             except Exception:
                 pass
 
@@ -27394,6 +27537,14 @@ Sana: {_sana_fmt}"""
         if not self.save_to_db():
             return  # Agar saqlash muvaffaqiyatsiz bo'lsa, chop etishni to'xtatamiz
 
+        # FILIAL ANALIZI: bazaga saqlandi → blanka + PDF (Telegram). Qog'oz chiqmaydi.
+        _boshqa, _fnomi = filial_mijozi_tekshir(self.current_order_id)
+        if _boshqa:
+            self._skip_next_incomplete_check = False   # keyingi bemorga o'tib ketmasin
+            self.is_saved = True
+            self.create_blanks(filial=_fnomi or "Filial", tekshirilgan=True)
+            return
+
         # Keyin chop etish (avtomatik, Word oynasisiz).
         # Tekshiruv save_to_db() da o'tdi — ogohlantirishni takrorlamaymiz.
         self._skip_next_print_validation = True
@@ -27401,44 +27552,93 @@ Sana: {_sana_fmt}"""
 
         # Flag'larni o'rnatish
         self.is_saved = True
-        # DIQQAT: filial mijozida print_results() qog'ozga CHIQARMAY qaytadi.
-        # Holat matni "chop etildi" desa — yolg'on bo'lardi va laborant
-        # qog'ozni qidirib yurardi. Shuning uchun alohida ajratamiz.
-        _boshqa, _fnomi = filial_mijozi_tekshir(self.current_order_id)
-        self.is_printed = not _boshqa
-        if _boshqa:
-            self.status_var.set(
-                f"[OK] Saqlandi — blanka «{_fnomi}» da chop etiladi "
-                f"- {datetime.now().strftime('%H:%M:%S')}")
-        else:
-            self.status_var.set(f"[OK] Saqlandi va chop etildi - {datetime.now().strftime('%H:%M:%S')}")
+        self.is_printed = True
+        self.status_var.set(f"[OK] Saqlandi va chop etildi - {datetime.now().strftime('%H:%M:%S')}"
+                            + getattr(self, '_kritik_matn', ''))
     
+    def _qogozga_chiqar(self, output_path):
+        """Tayyor blankani (docx) printerga oynasiz yuborish. Qaytadi: printer nomi."""
+        # Blankani AVTOMATIK (oynasiz) chop etish - win32com orqali
+        abs_path = os.path.abspath(output_path)
+        printer_name = None
+        printed_ok = False
+
+        # Sozlamalarda tanlangan printer (yo'q bo'lsa — Windows standart printeri)
+        printer_name = get_blanka_printer()
+
+        # 1-usul: win32com orqali Word ni ko'rinmas rejimda ishlatish (eng ishonchli)
+        try:
+            import win32com.client
+            word_app = win32com.client.DispatchEx("Word.Application")
+            word_app.Visible = False
+            word_app.DisplayAlerts = False
+            # Tanlangan printerga yo'naltiramiz (tanlanmagan bo'lsa standart qoladi)
+            if printer_name:
+                try:
+                    word_app.ActivePrinter = printer_name
+                except Exception as _ap_err:
+                    print(f"[OGOHLANTIRISH] ActivePrinter o'rnatilmadi ({printer_name}): {_ap_err}")
+            doc = word_app.Documents.Open(abs_path)
+            doc.PrintOut(Background=False)
+            doc.Close(SaveChanges=False)
+            word_app.Quit()
+            printed_ok = True
+            print(f"[OK] Blanka avtomatik chop etildi (COM): {printer_name}")
+        except ImportError:
+            pass  # win32com yo'q - 2-usulga o'tamiz
+        except Exception as com_err:
+            print(f"[OGOHLANTIRISH] COM chop etish amalga oshmadi: {com_err}")
+            # Word ilovasi qolgan bo'lsa, yopish
+            try:
+                word_app.Quit()
+            except:
+                pass
+
+        # 2-usul: win32api.ShellExecute (agar COM ishlamasa)
+        if not printed_ok:
+            try:
+                import win32api
+                if not printer_name:
+                    import win32print
+                    printer_name = win32print.GetDefaultPrinter()
+                win32api.ShellExecute(0, "print", abs_path, f'/d:"{printer_name}"', ".", 0)
+                printed_ok = True
+                print(f"[OK] Blanka chop etishga yuborildi (ShellExecute): {printer_name}")
+            except ImportError:
+                pass
+            except Exception as se_err:
+                print(f"[OGOHLANTIRISH] ShellExecute chop etish amalga oshmadi: {se_err}")
+
+        # 3-usul: os.startfile (so'nggi variant - Word oynasi ochiladi)
+        if not printed_ok:
+            os.startfile(abs_path, "print")
+            printer_name = "standart printer"
+            print(f"[OK] Blanka chop etishga yuborildi (startfile)")
+        return printer_name
+
+    def _filial_qogozga(self, fayllar):
+        """FILIAL ANALIZI — yashil xabardagi «🖨 Qog'ozga chiqarish» tugmasi."""
+        try:
+            for fp in fayllar:
+                printer = self._qogozga_chiqar(fp)
+            self.status_var.set(f"[OK] Filial blankasi chop etildi: {printer or 'printer'}")
+        except Exception as e:
+            messagebox.showerror("Xatolik", f"Chop etishda xato: {e}")
+
     def print_results(self):
         """Natijalarni chop etish - yagona blanka yaratish va chop etish"""
         if not self.current_order_id:
             messagebox.showwarning("Diqqat", "Avval bemor ma'lumotlarini yuklang")
             return
 
-        # ── FILIAL MIJOZI DARVOZASI ──────────────────────────────────────
-        # Boshqa filialda ro'yxatga olingan bemorning blankasi SHU YERDA
-        # chop etilmaydi — u bemor bu yerda emas, qog'oz behuda ketardi.
-        # Natija allaqachon bazaga saqlangan (save_and_print → save_to_db)
-        # va sinxron bilan o'sha filialga boradi.
-        #
-        # JIM TO'XTAMAYDI: laborantga aniq xabar beriladi. "Jim ishlamay
-        # qolish" — bu loyihadagi eng qimmat xatolar turi bo'lgan.
+        # ── FILIAL ANALIZI DARVOZASI ─────────────────────────────────────
+        # Boshqa filialda ro'yxatga olingan bemor bu yerda emas — qog'oz kerak
+        # emas. LEKIN blanka + PDF yaratilishi SHART: bemor natijasini
+        # Telegram'dan aynan shu PDF orqali oladi (egasi, 2026-12-10; ilgari
+        # bu yerda hech narsa yaratilmay qaytilardi).
         _boshqa, _fnomi = filial_mijozi_tekshir(self.current_order_id)
         if _boshqa:
-            self.status_var.set(f"[FILIAL] Saqlandi — blanka {_fnomi} da chop etiladi")
-            _eslatma(
-                "Filial mijozi",
-                f"Bu bemor «{_fnomi}» da ro'yxatga olingan.\n\n"
-                f"✅ Natija bazaga SAQLANDI va sinxron bilan o'sha filialga boradi.\n"
-                f"✅ Bemorga natija tayyor degan SMS ketadi (Telegram botdan oladi).\n\n"
-                f"🖨 Qog'oz blanka bu yerda CHOP ETILMADI — bemor kelganda "
-                f"«{_fnomi}» ning o'zida chop etiladi.\n\n"
-                f"Agar shu yerda qog'oz kerak bo'lsa: «Blanka yaratish» tugmasidan "
-                f"qo'lda chop eting.")
+            self.create_blanks(filial=_fnomi or "Filial")
             return
 
         # ── Bazaga tushmagan natija ("Faqat Chop Etish" bosilganda) ────────
@@ -27474,62 +27674,8 @@ Sana: {_sana_fmt}"""
 
             output_path = created[0] if isinstance(created, list) else created
 
-            # Blankani AVTOMATIK (oynasiz) chop etish - win32com orqali
-            abs_path = os.path.abspath(output_path)
-            printer_name = None
-            printed_ok = False
-
-            # Sozlamalarda tanlangan printer (yo'q bo'lsa — Windows standart printeri)
-            printer_name = get_blanka_printer()
-
-            # 1-usul: win32com orqali Word ni ko'rinmas rejimda ishlatish (eng ishonchli)
-            try:
-                import win32com.client
-                word_app = win32com.client.DispatchEx("Word.Application")
-                word_app.Visible = False
-                word_app.DisplayAlerts = False
-                # Tanlangan printerga yo'naltiramiz (tanlanmagan bo'lsa standart qoladi)
-                if printer_name:
-                    try:
-                        word_app.ActivePrinter = printer_name
-                    except Exception as _ap_err:
-                        print(f"[OGOHLANTIRISH] ActivePrinter o'rnatilmadi ({printer_name}): {_ap_err}")
-                doc = word_app.Documents.Open(abs_path)
-                doc.PrintOut(Background=False)
-                doc.Close(SaveChanges=False)
-                word_app.Quit()
-                printed_ok = True
-                print(f"[OK] Blanka avtomatik chop etildi (COM): {printer_name}")
-            except ImportError:
-                pass  # win32com yo'q - 2-usulga o'tamiz
-            except Exception as com_err:
-                print(f"[OGOHLANTIRISH] COM chop etish amalga oshmadi: {com_err}")
-                # Word ilovasi qolgan bo'lsa, yopish
-                try:
-                    word_app.Quit()
-                except:
-                    pass
-
-            # 2-usul: win32api.ShellExecute (agar COM ishlamasa)
-            if not printed_ok:
-                try:
-                    import win32api
-                    if not printer_name:
-                        import win32print
-                        printer_name = win32print.GetDefaultPrinter()
-                    win32api.ShellExecute(0, "print", abs_path, f'/d:"{printer_name}"', ".", 0)
-                    printed_ok = True
-                    print(f"[OK] Blanka chop etishga yuborildi (ShellExecute): {printer_name}")
-                except ImportError:
-                    pass
-                except Exception as se_err:
-                    print(f"[OGOHLANTIRISH] ShellExecute chop etish amalga oshmadi: {se_err}")
-
-            # 3-usul: os.startfile (so'nggi variant - Word oynasi ochiladi)
-            if not printed_ok:
-                os.startfile(abs_path, "print")
-                printer_name = "standart printer"
-                print(f"[OK] Blanka chop etishga yuborildi (startfile)")
+            # Blankani AVTOMATIK (oynasiz) chop etish
+            printer_name = self._qogozga_chiqar(output_path)
 
             self.status_var.set(f"[OK] Bazaga saqlandi va chop etildi: {printer_name or 'printer'}")
             self.is_printed = True
@@ -27969,61 +28115,34 @@ Sana: {_sana_fmt}"""
     def _check_panic_values_after_save(self):
         """
         Saqlangandan KEYIN kritik (hayotga xavfli) qiymatlarni tekshiradi.
-        Topilsa — laborantga ko'rsatadi va shifokorga xabar berilganini
-        `kritik_xabar_log` jadvaliga yozadi.
+
+        «SHIFOKORGA DARHOL XABAR BERING» oynasi OLIB TASHLANDI (egasi, 2026-12-10):
+        vaqtni olardi, baribir to'ldirilmasdi. Endi oyna chiqmaydi, hech narsa
+        so'ralmaydi — topilgan qiymat faqat pastki holat qatorida ko'rinadi.
         Chegaralar `lab_quality.json` -> "panic" bo'limida.
+        Qaytaradi: holat qatoriga qo'shiladigan matn ("" — kritik qiymat yo'q).
         """
+        self._kritik_matn = ""
         if lab_quality is None or not self.test_results:
-            return
-        conn = None
+            return ""
         try:
             cfg = lab_quality.load_config()
             if not cfg.get("panic", {}).get("enabled", True):
-                return
+                return ""
 
             # DB'dan "Ogohlantirish" override ("Tahlil Qo'shish" oynasida to'ldiriladi)
             _, ogohlantirish_rows, _ = self._fetch_norma_db_overrides()
             if ogohlantirish_rows:
                 lab_quality.apply_db_overrides(cfg, ogohlantirish_rows)
 
-            rows = self._build_validation_rows()
-            panics = lab_quality.check_panic(rows, cfg)
-            if not panics:
-                return
-
-            bd = self.current_bemor_data or {}
-            fish = bd.get('fish', '') or ''
-            vrach = bd.get('shifokor', '') or ''
-
-            answer = lab_quality.show_panic_dialog(self.root, fish, panics, default_vrach=vrach)
-            if answer is None:
-                return
-
-            # Signal (oyna) har paketda; jurnalga yozish — "kritik_jurnal" moduli (Pro)
-            if cfg["panic"].get("log_enabled", True) and _pkt.yoqilganmi("kritik_jurnal"):
-                conn = self._create_fresh_connection()
-                if conn:
-                    lab_quality.log_panic(
-                        conn, self.current_order_id, bd.get('bemor_id'), fish, panics,
-                        notified=answer.get('notified', False),
-                        kimga=answer.get('kimga', ''), kim=answer.get('kim', ''),
-                        usul=answer.get('usul', ''), izoh=answer.get('izoh', ''),
-                    )
-
-            if answer.get('notified'):
-                self.status_var.set(
-                    f"[KRITIK] {len(panics)} ta kritik qiymat — xabar berilgani qayd etildi")
-            else:
-                self.status_var.set(
-                    f"[KRITIK] {len(panics)} ta kritik qiymat — SHIFOKORGA XABAR BERILMAGAN!")
+            panics = lab_quality.check_panic(self._build_validation_rows(), cfg)
+            if panics:
+                self._kritik_matn = "   ⚠ KRITIK: " + "; ".join(
+                    f"{p['nom']} {p['qiymat']:g}" for p in panics)
+                self.status_var.set("[OK] Saqlandi" + self._kritik_matn)
         except Exception as e:
             print(f"[OGOHLANTIRISH] Kritik qiymat tekshiruvida xato: {e}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
+        return self._kritik_matn
 
     def save_to_db(self):
         """Natijalarni bazaga saqlash - mustaqil connection bilan
@@ -28321,8 +28440,7 @@ Sana: {_sana_fmt}"""
                     self.tests_tree.item(_item, values=_vals, tags=_new_tags)
 
             # ── KRITIK QIYMAT (panic value) — saqlangandan KEYIN ─────────
-            # Natija to'g'ri, lekin hayotga xavfli bo'lsa: laborantni
-            # ogohlantiradi va shifokorga xabar berilganini jurnalga yozadi.
+            # Oyna chiqmaydi — faqat pastki holat qatorida ko'rinadi.
             self._check_panic_values_after_save()
 
             return True
@@ -29603,11 +29721,14 @@ class NatijaKiritish:
             _boshqa, _fnomi = filial_mijozi_tekshir(self.order_id)
             if _boshqa:
                 output_path = generate_unified_blank(self.order_id)
+                if output_path:
+                    threading.Thread(target=save_pdf_to_onedrive, args=(output_path,),
+                                     daemon=True).start()
                 _eslatma(
-                    "Filial mijozi",
-                    f"Bu bemor «{_fnomi}» da ro'yxatga olingan.\n\n"
-                    f"✅ Natija saqlandi, sinxron bilan o'sha filialga boradi.\n"
-                    f"🖨 Qog'oz bu yerda chop etilmadi — bemor «{_fnomi}» da oladi.")
+                    "Filial analizi",
+                    f"FILIAL ANALIZI — {_fnomi}\n\n"
+                    f"✅ Blanka yaratildi, Telegram uchun PDF tayyorlanmoqda.\n"
+                    f"🖨 Qog'ozga chiqarilmadi.")
                 return
 
             output_path = generate_unified_blank(self.order_id)
