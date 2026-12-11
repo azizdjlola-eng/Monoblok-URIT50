@@ -23,6 +23,7 @@ try:
 except ImportError:
     DB_AVAILABLE = False
 
+import royxat_qidiruv as _rq  # ro'yxatda ID/ism qidiruvi va saralash
 import siydik_protokol as _sp   # universal RAW parser (URIT/Dirui/UA/HL7/ASTM)
 
 # Yozuvchi (urit50_service) bilan BIR XIL qoida — natija_papka.py
@@ -273,6 +274,8 @@ def open_window(parent=None, on_import_callback=None):
     patient_tree.configure(yscrollcommand=pt_scroll.set)
     patient_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     pt_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+    _rq.ulash(patient_tree, {"Sana/Vaqt": "sana", "Sample NO": "id", "Sample ID": "id",
+                             "F.I.SH": "ism", "Status": "matn"})
 
     # ===== O'NG PANEL: NATIJALAR =====
     right_panel = ttk.LabelFrame(
@@ -771,6 +774,7 @@ def parse_result(file_path):
 def refresh_samples(patient_tree, status_var, date_from_var, date_to_var, all_samples):
     """Bemorlar ro'yxatini yangilash (yangi split-panel dizayn uchun)"""
     status_var.set("Yuklanmoqda...")
+    _rq.tozala(patient_tree)
     patient_tree.delete(*patient_tree.get_children())
     df = date_from_var.get().strip()
     dt = date_to_var.get().strip()
@@ -800,6 +804,7 @@ def refresh_samples(patient_tree, status_var, date_from_var, date_to_var, all_sa
             sdata.get('patient_name', ''),
             status
         ))
+    _rq.qolla(patient_tree)
 
     status_var.set(f"Yuklandi: {len(all_samples)} ta natija | {len(files)} ta fayl")
 

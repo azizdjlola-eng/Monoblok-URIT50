@@ -39,6 +39,7 @@ try:
 except ImportError:
     DB_AVAILABLE = False
 
+import royxat_qidiruv as _rq  # ro'yxatda ID/ism qidiruvi va saralash
 import bio_protokol as _bp   # universal parser (HL7/ASTM) + kod xaritasi
 
 def db_conn():
@@ -578,6 +579,8 @@ def open_window(parent=None, on_import_callback=None):
     ptree.configure(yscrollcommand=ps.set)
     ptree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     ps.pack(side=tk.RIGHT, fill=tk.Y)
+    _rq.ulash(ptree, {"Sana/Vaqt": "sana", "Sample ID": "id",
+                      "F.I.SH": "ism", "№": "son"})
 
     rp = ttk.LabelFrame(
         cf,
@@ -1014,7 +1017,7 @@ def open_window(parent=None, on_import_callback=None):
         if critical_alert is None:
             return
         new_crit = []
-        for item in ptree.get_children():
+        for item in _rq.hamma_qatorlar(ptree):   # qidiruv yashirganlari ham
             vals = ptree.item(item, 'values')
             if not vals or len(vals) < 2:
                 continue
@@ -1432,6 +1435,7 @@ def refresh_patient_list(ptree, rtree, status_var,
                          date_from_var, date_to_var, patients_data, quiet=False):
     """quiet=True — avto-yangilash: fayl topilmasa oyna (messagebox) chiqarmaydi."""
     status_var.set("Yuklanmoqda...")
+    _rq.tozala(ptree)
     ptree.delete(*ptree.get_children())
     rtree.delete(*rtree.get_children())
 
@@ -1549,6 +1553,7 @@ def refresh_patient_list(ptree, rtree, status_var,
             p['time'], sid, nm,
             p['_display_num']
         ), tags=tags)
+    _rq.qolla(ptree)
 
     msg = f"Yuklandi: {len(patients_data)} ta bemor ({len(files)} ta fayl)"
     if n_ism:

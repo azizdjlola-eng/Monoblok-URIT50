@@ -1668,9 +1668,10 @@ def patient_matches(pinfo, filters):
         return True
     text = (filters.get('text') or "").strip()
     if text:
-        q = normalize_name(text)
-        hay = normalize_name(pinfo.get('name', '')) + "|" + str(pinfo.get('sample_id', '')).lower()
-        if q not in hay and text.lower() not in str(pinfo.get('sample_id', '')).lower():
+        import royxat_qidiruv as _rq      # Bioximiya/Siydik bilan bir xil qoida
+        ism = pinfo.get('name', '')
+        if not (_rq.oxshash(text, ism) if filters.get('oxshash')
+                else _rq.mos(text, ism, (pinfo.get('sample_id', ''),))):
             return False
     g = filters.get('gender') or "Hammasi"
     if g != "Hammasi":
@@ -1695,6 +1696,10 @@ def populate_patient_tree(patient_tree, patients_data, filters=None, sort=None):
     """patients_data → ro'yxat (filtr + saralash). sort = (ustun, teskari) yoki None (sana↓)."""
     patient_tree.delete(*patient_tree.get_children())
     items = [(k, p) for k, p in patients_data.items() if patient_matches(p, filters)]
+    if not items and (filters or {}).get('text', '').strip():
+        # Aniq mosi yo'q — o'xshash yozilganlari (Ziyoyev → Ziyayev)
+        yaqin = dict(filters, oxshash=True)
+        items = [(k, p) for k, p in patients_data.items() if patient_matches(p, yaqin)]
 
     col, rev = (sort or ("Sana/Vaqt", True))
     if col == "Sana/Vaqt":
