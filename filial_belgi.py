@@ -213,6 +213,49 @@ def asosiy_laboratoriyami() -> bool:
     return int(mahalliy) == ASOSIY_FILIAL_ID
 
 
+def buyurtma_muallifi(conn, order_id):
+    """Buyurtma QAYERDA va KIM tomonidan saqlangan — yo'llanma sarlavhasi uchun.
+
+    Qaytadi: (filial_nomi, login) yoki None (buyurtma topilmadi / xato).
+    Yo'llanma keyin boshqa kompyuterda qayta chiqarilsa ham shu ikkisi
+    O'ZGARMAYDI (egasi talabi, 2026-12-11): ilgari chop etayotgan kompyuter
+    va xodim yozilardi, filial bemori «admin - Asosiy laboratoriya» bo'lib
+    chiqib adashtirardi.
+
+      • filial_id NULL (eski yozuv) → asosiy laboratoriya;
+      • login — orders.saqlagan_login (filialdan sinxron bilan keladi), bo'sh
+        bo'lsa shu bazadagi created_by xodimi;
+      • login "" — kim saqlagani noma'lum (saqlagan_login qo'shilishidan oldingi
+        filial bemori). Taxmin qilinmaydi: o'rniga chop etayotgan xodimni
+        yozib bo'lmaydi.
+    """
+    if not conn or not order_id:
+        return None
+    cur = None
+    try:
+        cur = conn.cursor()
+        so_rov = ("SELECT o.filial_id, f.login, {} FROM orders o "
+                  "LEFT JOIN foydalanuvchilar f ON f.id = o.created_by "
+                  "WHERE o.id = %s")
+        try:
+            cur.execute(so_rov.format("o.saqlagan_login"), (order_id,))
+        except Exception:       # ustun hali yo'q (baza yangilanmagan)
+            cur.execute(so_rov.format("NULL"), (order_id,))
+        qator = cur.fetchone()
+    except Exception:
+        return None
+    finally:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+    if not qator:
+        return None
+    fid = int(qator[0]) if qator[0] else ASOSIY_FILIAL_ID
+    return filial_nomi(conn, fid), str(qator[2] or qator[1] or "")
+
+
 def boshqa_filial(conn, order_id):
     """Bu buyurtma BOSHQA filialning mijozimi?
 
