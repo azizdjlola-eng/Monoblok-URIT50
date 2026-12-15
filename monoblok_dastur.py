@@ -5424,6 +5424,54 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
     doc.add_paragraph()
 
 
+# Vrachlar uchun lipidlarning ruscha nomlari (blankada nom ostida qavs ichida).
+# Lipid spektri panelida HAM, lipidlar yakka (TC/HDL/LDL/TG alohida) buyurtma
+# qilinganda bioximiya jadvalida HAM chiqadi — vrach bir xil ko'rsin.
+LIPID_RU_NAMES = {
+    "tc":      "Общий холестерин",
+    "hdl":     "Липопротеины высокой плотности (ЛПВП)",
+    "ldl":     "Липопротеины низкой плотности (ЛПНП)",
+    "tg":      "Триглицериды",
+    "vldl":    "Липопротеины очень низкой плотности (ЛПОНП)",
+    "non_hdl": "Не-ЛПВП холестерин",
+    "ka":      "Коэффициент атерогенности (КА)",
+    "tc_hdl":  "Соотношение ОХ/ЛПВП",
+    "ldl_hdl": "Соотношение ЛПНП/ЛПВП",
+    "tg_hdl":  "Соотношение ТГ/ЛПВП",
+}
+
+
+def lipid_ldl_moslash(tc, hdl, ldl, tg):
+    """HDL + LDL + VLDL(TG/2.2) umumiy xolesterindan OSHSA — LDL Fridvald formulasi
+    bilan qayta hisoblanadi: LDL = TC − HDL − TG/2.2 (mmol/L).
+
+    To'g'ridan-to'g'ri o'lchangan LDL ko'pincha baland chiqadi va yig'indi TC dan
+    oshib ketadi. TC, HDL, TG ga tegilmaydi. Qaytaradi: yangi LDL (2 xona) yoki
+    None — moslash kerak emas / mumkin emas (qiymat yetishmaydi, TG ≥ 4.5 da
+    formula ishonchsiz, natija ≤ 0)."""
+    try:
+        tc, hdl, ldl, tg = (float(str(v).replace(',', '.')) for v in (tc, hdl, ldl, tg))
+    except Exception:
+        return None
+    if min(tc, hdl, ldl, tg) <= 0 or tg >= 4.5:
+        return None
+    vldl = round(tg / 2.2, 2)          # blankadagi VLDL bilan bir xil yaxlitlash
+    if hdl + ldl + vldl <= tc + 0.005:
+        return None
+    yangi = round(tc - hdl - vldl, 2)
+    return yangi if yangi > 0 else None
+
+
+def _lipid_yakka_ruscha(tahlil_id):
+    """Yakka lipid tahlili (TC/HDL/LDL/TG) bo'lsa — ruscha nomi, aks holda None.
+    A'zolik bio_blanka 'lipid' paneli sozlamasidan (tahlil_id → kalit)."""
+    try:
+        key = _bb.panel_azolari('lipid').get(int(tahlil_id)) if tahlil_id else None
+    except Exception:
+        return None
+    return LIPID_RU_NAMES.get(key) if key else None
+
+
 def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, order_info: dict):
     """LIPID SPEKTRI bo'limini alohida jadval bilan yaratish (Bilirubin kabi)."""
     jins = (order_info.get('jins') or '') if order_info else ''
@@ -5550,19 +5598,7 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
     # Nom/norma/birlik/tartib/ko'rinish — bio_blanka sozlamasi (bazadagidan ustun)
     LIPID_ROWS, _ = _bb.panel_qatorlari('lipid', LIPID_ROWS, lipid_data)
 
-    # Vrachlar uchun ruscha nomlar (blankada qavs ichida qo'shiladi)
-    LIPID_RU_NAMES = {
-        "tc":      "Общий холестерин",
-        "hdl":     "Липопротеины высокой плотности (ЛПВП)",
-        "ldl":     "Липопротеины низкой плотности (ЛПНП)",
-        "tg":      "Триглицериды",
-        "vldl":    "Липопротеины очень низкой плотности (ЛПОНП)",
-        "non_hdl": "Не-ЛПВП холестерин",
-        "ka":      "Коэффициент атерогенности (КА)",
-        "tc_hdl":  "Соотношение ОХ/ЛПВП",
-        "ldl_hdl": "Соотношение ЛПНП/ЛПВП",
-        "tg_hdl":  "Соотношение ТГ/ЛПВП",
-    }
+    # Vrachlar uchun ruscha nomlar — modul darajasidagi LIPID_RU_NAMES
 
     heading = doc.add_paragraph()
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -6659,6 +6695,10 @@ def create_results_table(doc: Document, tests: list, group: str, order_info: dic
             _set_para_spacing(p0, 0, 0, line_spacing=1)
             _add_run_tnr(p0, _bb.yakka_nomi(test.get('tahlil_id'), test_name) if group == "BIO"
                          else test_name, 11, bold=True)
+            # Yakka lipidlar: ruscha nom ostida — Lipid spektri panelidagidek
+            _ru_lip = _lipid_yakka_ruscha(test.get('tahlil_id')) if group == "BIO" else None
+            if _ru_lip:
+                _add_run_tnr(p0, "\n(" + _ru_lip + ")", 9, bold=False, italic=True)
 
             # Natija
             result_value = _format_result_value(raw_val) if raw_val else ""
@@ -8913,6 +8953,9 @@ def generate_unified_blank(order_id):
                 p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
                 _set_para_spacing(p0, 0, 0, line_spacing=1)
                 _add_run_tnr(p0, test_name, 11, bold=True)
+                _ru_lip = _lipid_yakka_ruscha(tid) if _g == "BIO" else None
+                if _ru_lip:
+                    _add_run_tnr(p0, "\n(" + _ru_lip + ")", 9, bold=False, italic=True)
                 p1 = cells_r[1].paragraphs[0]
                 p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 _set_para_spacing(p1, 0, 0, line_spacing=1)
@@ -28998,6 +29041,21 @@ Sana: {_sana_fmt}"""
                     if tests.get('316'): handled_keys.add('316')
                 if bk_val_albumin: handled_keys.add('233')
             # Agar BUYRAK PANELI topilmasa — yakka testlar sifatida umumiy loop orqali o'tkaziladi
+
+        # ── LIPID: LDL yig'indini TC dan oshirib yuborsa — Fridvald bilan moslash ──
+        # (panel ham, yakka LDL tahlili ham shu qiymatni oladi; analizator
+        #  ro'yxatidagi asl natija o'zgarmasin deb nusxa ustida ishlaymiz)
+        _lp = {k: ((tests.get(k) or {}).get('value') or '').strip() for k in ('254', '277', '289', '308')}
+        _ldl_yangi = lipid_ldl_moslash(_lp['254'], _lp['277'], _lp['289'], _lp['308'])
+        if _ldl_yangi is not None:
+            tests = dict(tests)
+            tests['289'] = dict(tests['289'], value=f"{_ldl_yangi:.2f}")
+            print(f"[BIO-IMPORT] LDL Fridvald bilan moslandi: {_lp['289']} → {_ldl_yangi:.2f} "
+                  f"(TC {_lp['254']}, HDL {_lp['277']}, TG {_lp['308']})")
+            try:
+                self.status_var.set(f"LDL moslandi: {_lp['289']} → {_ldl_yangi:.2f} (TC − HDL − TG/2.2)")
+            except Exception:
+                pass
 
         # ── LIPID SPEKTRI: LIS 254 (TC/Xolesterol) + 277 (HDL) + 289 (LDL) + 308 (TG) ──
         lipid_tc  = tests.get('254')
