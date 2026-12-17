@@ -317,6 +317,30 @@ def _age_from_birth(birth: str) -> str:
     return ""
 
 
+def _age_text_from_birth(birth: str, sana=None) -> str:
+    """Tug'ilgan sana (YYYYMMDD...) → 3 yoshgacha «12 kunlik» / «7 oylik» / «1 yosh 4 oylik»,
+    kattaroqqa '' (oddiy yil ko'rsatiladi). sana — tahlil vaqti ('dd.mm.YYYY HH:MM').
+    2026-12-17: chaqaloq «0» bo'lib chiqmasin."""
+    try:
+        import yosh_matni as _ym
+        b8 = (birth or "").strip()[:8]
+        k = _ym.yosh_kun(b8, sana)
+        if k is not None and k < 3 * 365:
+            return _ym.yosh_matni(b8, sana)
+    except Exception:
+        pass
+    return ""
+
+
+def _age_text_from_unit(value_str, unit_str) -> str:
+    """Analizator yoshi oy/hafta/kun birligida bo'lsa → «7 oylik» / «12 kunlik», aks holda ''."""
+    try:
+        import yosh_matni as _ym
+        return _ym.analizator_yosh_matni(value_str, unit_str)
+    except Exception:
+        return ""
+
+
 def _age_to_years(value_str, unit_str) -> str:
     """'7' + 'mo' → '0'; '42' + 'yr' → '42'. Butun yil (multi-ref norma uchun)."""
     try:
@@ -360,7 +384,7 @@ def _flag_abnormal(flag: str) -> bool:
 def _new_patient():
     return {
         "time": datetime.now().strftime("%d.%m.%Y %H:%M"), "sample_id": "", "name": "",
-        "age": "", "gender": "", "tests": {}, "abnormal": False,
+        "age": "", "age_text": "", "gender": "", "tests": {}, "abnormal": False,
     }
 
 
@@ -486,6 +510,7 @@ def parse_hl7_oru(message: str) -> dict:
                 p["name"] = (f"{family} {given}".strip() if family and given else (given or family)).strip()
             if len(f) > 7 and f[7]:
                 p["age"] = _age_from_birth(f[7]) or p["age"]
+                p["age_text"] = _age_text_from_birth(f[7], p.get("time")) or p.get("age_text", "")
             # PID-8 = jins; Mindray BC-20S uni PID-9 ga yozadi ("...||19930101000000||M")
             for gi in (8, 9):
                 if len(f) > gi and f[gi].strip():
@@ -518,6 +543,8 @@ def parse_hl7_oru(message: str) -> dict:
             if code == "30525-0":
                 if not p["age"]:
                     p["age"] = _age_to_years(value, unit)
+                if not p.get("age_text"):
+                    p["age_text"] = _age_text_from_unit(value, unit)
                 continue
             if code == "01002":
                 if not p["gender"]:
@@ -571,6 +598,7 @@ def parse_astm(message: str) -> dict:
                 p["name"] = " ".join(x for x in parts[:2] if x).strip()
             if len(f) > 7 and f[7]:
                 p["age"] = _age_from_birth(f[7]) or p["age"]
+                p["age_text"] = _age_text_from_birth(f[7], p.get("time")) or p.get("age_text", "")
             if len(f) > 8 and f[8]:
                 p["gender"] = _gender(f[8]) or p["gender"]
             if len(f) > 3 and f[3] and not p["sample_id"]:

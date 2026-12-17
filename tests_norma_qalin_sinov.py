@@ -10,8 +10,10 @@ import re
 
 YOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "monoblok_dastur.py")
 KERAK_FN = {"_parse_age_condition", "_age_condition_matches", "select_norma_by_patient",
-            "_get_norma_bold_hints", "_norma_line_is_bold", "_select_norma_range_by_hints"}
-KERAK_VAR = {"_AGE_UNIT_WORD", "_GENDER_WORD_RE", "_NORMA_QATOR_AJRATGICH", "_NORMA_JINS_SOZLARI", "_NORMA_JINS_RE"}
+            "_get_norma_bold_hints", "_norma_line_is_bold", "_select_norma_range_by_hints",
+            "_birlik_kun", "_parse_age_days_condition"}
+KERAK_VAR = {"_AGE_UNIT_WORD", "_GENDER_WORD_RE", "_NORMA_QATOR_AJRATGICH", "_NORMA_JINS_SOZLARI", "_NORMA_JINS_RE",
+             "_KUN_BIRLIK", "_KUN_BIRLIK_RE"}
 
 with open(YOL, encoding="utf-8") as f:
     daraxt = ast.parse(f.read())

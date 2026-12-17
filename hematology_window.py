@@ -1718,7 +1718,7 @@ def populate_patient_tree(patient_tree, patients_data, filters=None, sort=None):
     for key, p in items:
         patient_tree.insert("", tk.END, values=[
             p.get('time', ''), p.get('sample_id', ''), p.get('name', ''),
-            p.get('age', ''), p.get('gender', ''),
+            p.get('age_text') or p.get('age', ''), p.get('gender', ''),
             "ABNORMAL" if p.get('abnormal') else "NORMAL",
             key,
         ])
@@ -1740,6 +1740,52 @@ def _parse_cached(file_path):
     res = parse_hl7_file(file_path)
     _PARSE_CACHE[file_path] = (mt, res)
     return res
+
+
+def _yosh_bazadan_toldir(patients_data):
+    """Analizator yoshni «0» (yil) yoki umuman yubormagan bolalar uchun — bazadagi
+    tug'ilgan sanadan «12 kunlik» / «7 oylik» (2026-12-17, egasi: umumiy qon tahlilida
+    ham chaqaloq «0 yosh» bo'lib chiqmasin). Bitta so'rov; baza yo'q bo'lsa — jim."""
+    kerak = {}
+    for p in patients_data.values():
+        if p.get('age_text') or p.get('_yosh_tekshirildi'):
+            continue
+        if str(p.get('age', '')).strip() not in ('0', '0.0', ''):
+            continue
+        sid = str(p.get('sample_id', '') or '').strip()
+        if sid:
+            kerak.setdefault(sid, []).append(p)
+    if not kerak or not DB_AVAILABLE:
+        return
+    conn = None
+    try:
+        import yosh_matni as _ym
+        conn = db_conn()
+        if not conn:
+            return
+        cur = conn.cursor(dictionary=True)
+        sidlar = list(kerak)[:500]
+        for sid in sidlar:               # keyingi yangilanishda qayta so'ralmasin (kesh)
+            for p in kerak[sid]:
+                p['_yosh_tekshirildi'] = True
+        cur.execute(
+            "SELECT o.sample_id, b.tugilgan_sana FROM orders o "
+            "INNER JOIN bemorlar b ON o.bemor_id = b.id "
+            f"WHERE o.sample_id IN ({','.join(['%s'] * len(sidlar))})", sidlar)
+        for r in cur.fetchall():
+            for p in kerak.get(str(r.get('sample_id') or ''), []):
+                k = _ym.yosh_kun(r.get('tugilgan_sana'), p.get('time'))
+                if k is not None and k < 3 * 365:
+                    p['age_text'] = _ym.yosh_matni(r.get('tugilgan_sana'), p.get('time'))
+        cur.close()
+    except Exception as e:
+        print(f"[GEMO] yosh bazadan to'ldirilmadi: {e}")
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
 
 
 def refresh_patient_list(patient_tree, results_tree, status_var, date_from_var, date_to_var, patients_data,
@@ -1791,6 +1837,7 @@ def refresh_patient_list(patient_tree, results_tree, status_var, date_from_var, 
                 if alt not in patients_data or _time_key(patient_info) > _time_key(patients_data[alt]):
                     patients_data[alt] = patient_info
 
+    _yosh_bazadan_toldir(patients_data)
     total_patients = populate_patient_tree(patient_tree, patients_data, filters, sort)
     n_all = len(patients_data)
     if total_patients != n_all:

@@ -213,6 +213,7 @@ TEST_GROUPS = ['GEM', 'BIO', 'IFA', 'URINE', 'TEST', 'COAG']
 # ID lar katalogga bog'liq — bio_blanka sozlamasidan (standart: TC=43, TG=44, LDL=123,
 # HDL=124; Mochevina=42, Kreatinin=41, Albumin=35, Siydik kislota=50).
 import bio_blanka as _bb
+import yosh_matni as _ym   # chaqaloq yoshi kun/oy bilan + bilirubin chaqaloq normasi
 import maxsus_jadval as _mj   # maxsus jadvallar (Nechiporenko, Spermogramma ...) nom/norma sozlamasi
 import funksiya_paketlari as _pkt   # litsenziya paketi (Start/Standart/Pro) — modul yoqilganmi
 LIPID_PANEL_MEMBER_IDS = set(_bb.panel_azolari('lipid'))
@@ -896,6 +897,55 @@ def _age_condition_matches(cond, yosh, age_days):
 
 _GENDER_WORD_RE = re.compile(r'erkak|ayol|эркак|аёл|male|female|women|woman', re.IGNORECASE)
 
+# Kun/hafta/oy birlikli yosh kategoriyasi (chaqaloq normalari, 2026-12-17):
+# «0 kun», «1-2 kun», «2-5 kun», «6-14 kun», «2-4 hafta», «1-3 oy», «<7 kun», «>6 oy».
+# Kategoriyada «yosh/yil» bo'lsa — bu yerda EMAS, eski yo'l (masalan «1 oy-2 yosh»).
+_KUN_BIRLIK = (
+    (r'kun|кун|дн|сут|day', 1.0),
+    (r'hafta|ҳафта|нед|week', 7.0),
+    (r'oy|ой|мес|month', 30.4375),
+)
+_KUN_BIRLIK_RE = '(?:' + '|'.join(p for p, _ in _KUN_BIRLIK) + r')\w*'
+
+
+def _birlik_kun(soz):
+    for pat, k in _KUN_BIRLIK:
+        if re.match(pat, soz or '', re.IGNORECASE):
+            return k
+    return None
+
+
+def _parse_age_days_condition(cat_text: str):
+    """Kun/hafta/oy kategoriyasi → (kun_dan, kun_gacha) (ikkalasi ham kiradi; None = chegarasiz)
+    yoki None (bunday kategoriya emas). Oraliq birlikda butun: «1-3 oy» = 1 oydan
+    4-oy boshlanguncha; «2-5 kun» = 2..5-kunlar."""
+    t = (cat_text or '').strip().lower()
+    if not t or re.search(r'yosh|ёш|yil|лет|год|year', t):
+        return None
+    if not re.search(_KUN_BIRLIK_RE, t, re.IGNORECASE):
+        return None
+    B = _KUN_BIRLIK_RE
+    m = re.fullmatch(rf'(\d+)\s*({B})?\s*-\s*(\d+)\s*({B})', t, re.IGNORECASE)
+    if m:
+        k2 = _birlik_kun(m.group(4))
+        k1 = _birlik_kun(m.group(2)) if m.group(2) else k2
+        lo = int(int(m.group(1)) * k1)
+        hi = int((int(m.group(3)) + 1) * k2) - 1 if k2 > 1 else int(m.group(3))
+        return (lo, hi)
+    m = re.fullmatch(rf'[<≤]\s*(\d+)\s*({B})', t, re.IGNORECASE)
+    if m:
+        return (None, int(int(m.group(1)) * _birlik_kun(m.group(2))) - 1)
+    m = re.fullmatch(rf'[>≥]\s*(\d+)\s*({B})', t, re.IGNORECASE)
+    if m:
+        k = _birlik_kun(m.group(2))
+        return (int((int(m.group(1)) + 1) * k) if k > 1 else int(m.group(1)) + 1, None)
+    m = re.fullmatch(rf'(\d+)\s*({B})', t, re.IGNORECASE)
+    if m:
+        k = _birlik_kun(m.group(2))
+        n = int(m.group(1))
+        return (int(n * k), int((n + 1) * k) - 1 if k > 1 else n)
+    return None
+
 
 def select_norma_by_patient(norma_text: str, jins: str = "", yosh: int = None, age_days: int = None):
     """Bemor jinsi va yoshiga qarab norma matnidan mos diapazonni tanlash.
@@ -956,6 +1006,15 @@ def select_norma_by_patient(norma_text: str, jins: str = "", yosh: int = None, a
 
         # === YOSH moslashtirish ===
         cat_lower = cat.lower()
+
+        # «0 kun», «2-5 kun», «1-3 oy», «<7 kun» — kunlik yosh bilan (chaqaloqlar)
+        _kd = _parse_age_days_condition(cat)
+        if _kd is not None:
+            if age_days is not None:
+                lo_d, hi_d = _kd
+                if (lo_d is None or age_days >= lo_d) and (hi_d is None or age_days <= hi_d):
+                    matched_norms.append(range_part)
+            continue
 
         # "Yangi tug'ilgan" yoki "Neonate" — 0–28 kun
         if any(k in cat_lower for k in ["yangi", "tug'ilgan", "neonate", "newborn", "chaqaloq", "0-28"]):
@@ -1023,6 +1082,53 @@ def select_norma_by_patient(norma_text: str, jins: str = "", yosh: int = None, a
             return range_part.strip()
 
     return norma_text
+
+def bilirubin_normasi_bemorga(norma_raw, kalit, jins="", yosh_yil=None, age_days=None):
+    """Bilirubin komponenti normasi — shu bemorning yoshiga (2026-12-17, egasi).
+
+    * Laboratoriya normaga yoshli kategoriyalar yozgan bo'lsa («0 kun: 24-149;
+      2-5 kun: 26-205; Kattalar: 3.4-20.5») — o'shalardan mosi tanlanadi.
+    * Oddiy norma («3.4-20.5») bo'lsa va bemor hayotining dastlabki 6 kunida —
+      umumiy bilirubin uchun chaqaloq normasi (``yosh_matni.BILIRUBIN_CHAQALOQ``).
+    * Aks holda norma o'zgarmaydi."""
+    raw = str(norma_raw or '').strip()
+    if raw and _ym.norma_yoshli(raw):
+        return select_norma_by_patient(raw, jins, yosh_yil, age_days=age_days) or raw
+    if kalit == 'umumiy':
+        n = _ym.bilirubin_chaqaloq_norma(age_days)
+        if n:
+            return n
+    return raw
+
+
+def bemor_yosh_malumoti(data, sana=None):
+    """Bemor lug'atidan (tugilgan_sana, yosh, sana_vaqt) → (yosh_yil, age_days, matn).
+    ``sana`` berilmasa — buyurtma sanasi (sana_vaqt), u ham bo'lmasa sample_id
+    dagi sana, oxiri bugun. yosh_yil: tug'ilgan sanadan, bo'lmasa bazadagi yosh."""
+    data = data or {}
+    if sana is None:
+        sana = data.get('sana_vaqt') or None
+    if sana is None:
+        try:
+            sana = _parse_date_from_sample_id(str(data.get('sample_id') or '')) or None
+        except Exception:
+            sana = None
+    tug = data.get('tugilgan_sana')
+    kun = _ym.yosh_kun(tug, sana)
+    yil = _ym.yosh_yil(tug, sana, data.get('yosh'))
+    matn = _ym.yosh_matni(tug, sana, data.get('yosh'))
+    return yil, kun, matn
+
+
+def _blanka_yosh_matni(order_info, yosh=''):
+    """Blanka sarlavhasidagi «(…)» yosh: «35 yosh», chaqaloqda «12 kunlik» /
+    «1 oy 3 kunlik» (ilgari yosh=0 bo'lsa umuman yozilmasdi)."""
+    try:
+        m = bemor_yosh_malumoti(order_info)[2]
+    except Exception:
+        m = ''
+    return m or (f"{yosh} yosh" if yosh else '')
+
 
 def _get_norma_from_test_normas(test_name: str):
     """TEST_NORMAS lug'atidan norma qidirish — FAQAT to'liq nom bilan (qisman moslik olib tashlandi)."""
@@ -1973,12 +2079,13 @@ def extract_tables_from_docx(source_path: str, target_doc: Document,
             dt_str = datetime.now().strftime("%d.%m.%Y %H:%M")
             
             _tf = _fmt_tug_sana(tugilgan_sana)
-            if _tf and yosh:
-                tugilgan_text = f"{_tf} ({yosh} yosh)"
+            _ymt = _blanka_yosh_matni(order_info, yosh)
+            if _tf and _ymt:
+                tugilgan_text = f"{_tf} ({_ymt})"
             elif _tf:
                 tugilgan_text = _tf
-            elif yosh:
-                tugilgan_text = f"{yosh} yosh"
+            elif _ymt:
+                tugilgan_text = _ymt
             else:
                 tugilgan_text = ''
 
@@ -2900,12 +3007,13 @@ def append_template_to_doc(doc: Document, template_path: str, order_info: dict):
         
         # Tug'ilgan sana formatlash
         _tf2 = _fmt_tug_sana(tugilgan_sana)
-        if _tf2 and yosh:
-            tugilgan_text = f"{_tf2} ({yosh} yosh)"
+        _ymt = _blanka_yosh_matni(order_info, yosh)
+        if _tf2 and _ymt:
+            tugilgan_text = f"{_tf2} ({_ymt})"
         elif _tf2:
             tugilgan_text = _tf2
-        elif yosh:
-            tugilgan_text = f"{yosh} yosh"
+        elif _ymt:
+            tugilgan_text = _ymt
         else:
             tugilgan_text = ''
         
@@ -4631,10 +4739,11 @@ def insert_premium_header(doc: Document, order_info: dict, qr_link_override=None
 
     tug_sana = order_info.get('tugilgan_sana', '')
     _tug_fmt = _fmt_tug_sana(tug_sana)
+    _ymt = _blanka_yosh_matni(order_info, yosh)
     if _tug_fmt:
-        tug_text = f"{_tug_fmt} ({yosh} yosh)" if yosh else _tug_fmt
-    elif yosh:
-        tug_text = f"{yosh} yosh"
+        tug_text = f"{_tug_fmt} ({_ymt})" if _ymt else _tug_fmt
+    elif _ymt:
+        tug_text = _ymt
     else:
         tug_text = "—"
 
@@ -4760,10 +4869,11 @@ def insert_oddiy_header(doc: Document, order_info: dict):
 
     tug_sana = order_info.get('tugilgan_sana', '')
     _tug_fmt = _fmt_tug_sana(tug_sana)
+    _ymt = _blanka_yosh_matni(order_info, yosh)
     if _tug_fmt:
-        tug_text = f"{_tug_fmt} ({yosh} yosh)" if yosh else _tug_fmt
-    elif yosh:
-        tug_text = f"{yosh} yosh"
+        tug_text = f"{_tug_fmt} ({_ymt})" if _ymt else _tug_fmt
+    elif _ymt:
+        tug_text = _ymt
     else:
         tug_text = "—"
 
@@ -4930,12 +5040,13 @@ def insert_blanka_ustuni_header(doc: Document, order_info: dict, qr_link_overrid
         tugilgan_sana = order_info.get('tugilgan_sana', '')
         yosh = order_info.get('yosh', '')
         _tf3 = _fmt_tug_sana(tugilgan_sana)
-        if _tf3 and yosh:
-            tugilgan_text = f"{_tf3} ({yosh} yosh)"
+        _ymt = _blanka_yosh_matni(order_info, yosh)
+        if _tf3 and _ymt:
+            tugilgan_text = f"{_tf3} ({_ymt})"
         elif _tf3:
             tugilgan_text = _tf3
-        elif yosh:
-            tugilgan_text = f"{yosh} yosh"
+        elif _ymt:
+            tugilgan_text = _ymt
         else:
             tugilgan_text = ""
         # Tahlil kuni: sample_id ning dastlabki 6 xonasidan (YYMMDD) olinadi
@@ -5375,6 +5486,16 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
     BILI_ROWS = _shablon_normasini_qoy(BILI_ROWS, _bili_tid,
                                        next((t.get('nomi') for t in bili_tests if t.get('nomi')), 'Bilirubin'))
     BILI_ROWS, _ = _bb.panel_qatorlari('bilirubin', BILI_ROWS, bili_result_data)
+    # Norma — bemorning TAHLIL kunidagi yoshiga (chaqaloq: kunlarda; 2026-12-17)
+    try:
+        _yy, _yk, _ = bemor_yosh_malumoti(order_info)
+        BILI_ROWS = [
+            (r[0], r[1],
+             bilirubin_normasi_bemorga(r[2], r[1], jins, _yy, _yk) if r[1] in ('umumiy', 'bog_langan') else r[2],
+             r[3]) + tuple(r[4:])
+            for r in BILI_ROWS]
+    except Exception as _be:
+        print(f"[OGOHLANTIRISH] bilirubin normasi yoshga moslanmadi: {_be}")
     _prev = _panel_oldingi(order_info, 'BIO', _bili_tid, [r[1] for r in BILI_ROWS])
     _cN, _cU = (3, 4) if _prev else (2, 3)
     _prev_sana = _oldingi_umumiy_sana(_prev) if _prev else None
@@ -9093,8 +9214,8 @@ def generate_unified_blank(order_id):
 
                         # Umumiy uchun yoshga qarab norma tanlash
                         _um_norma_raw, _um_unit = _bili_norma["umumiy"]
-                        _um_norma = select_norma_by_patient(
-                            _um_norma_raw, jins, yosh_int, age_days=_age_days_bili
+                        _um_norma = bilirubin_normasi_bemorga(
+                            _um_norma_raw, 'umumiy', jins, yosh_int, _age_days_bili
                         ) or _um_norma_raw
 
                         # Erkin = Umumiy - Bog'langan (avtomatik hisoblash)
@@ -9111,8 +9232,8 @@ def generate_unified_blank(order_id):
                                 pass
 
                         _bog_norma_raw, _bog_unit = _bili_norma["bog_langan"]
-                        _bog_norma = select_norma_by_patient(
-                            _bog_norma_raw, jins, yosh_int, age_days=_age_days_bili
+                        _bog_norma = bilirubin_normasi_bemorga(
+                            _bog_norma_raw, 'bog_langan', jins, yosh_int, _age_days_bili
                         ) or _bog_norma_raw
 
                         tbl_b = _make_4col_table(doc, "BIO")
@@ -10502,13 +10623,36 @@ class TahlilKiritishOynasi:
         entry_um = ttk.Entry(self.sub_norma_frame, textvariable=var_um, width=42, font=("Arial", 9))
         entry_um.grid(row=0, column=1, columnspan=2, sticky=tk.EW, padx=5, pady=2)
         self.sub_norma_widgets.append(entry_um)
+        # Yoshga qarab norma (2026-12-17): «kun / hafta / oy / yosh» kategoriyalari,
+        # «;» bilan. Bo'sh/oddiy son bo'lsa — dastlabki 6 kunga dastur o'zi chaqaloq
+        # normasini qo'yadi (yosh_matni.BILIRUBIN_CHAQALOQ).
+        hint_fr = ttk.Frame(self.sub_norma_frame)
+        hint_fr.grid(row=1, column=0, columnspan=3, sticky=tk.W, padx=5)
+        self.sub_norma_widgets.append(hint_fr)
         hint_um = ttk.Label(
-            self.sub_norma_frame,
-            text="Yoshga qarab: Yangi tug'ilgan: 0-200; 1 oy-2 yosh: 0-17; Kattalar: 3.4-20.5",
-            font=("Arial", 7), foreground="gray"
+            hint_fr,
+            text=("Yoshga qarab, «;» bilan:  0 kun: 24-149; 1 kun: 58-197; 2-5 kun: 26-205; "
+                  "Kattalar: 3.4-20.5\n"
+                  "Kategoriyalar: «N kun», «N-M kun», «N-M hafta», «N-M oy», «<N kun», "
+                  "«N-M yosh», «Kattalar». Faqat son yozilsa — 0–5 kunlik chaqaloqqa "
+                  "dastur o'zi chaqaloq normasini qo'yadi."),
+            font=("Arial", 7), foreground="gray", justify=tk.LEFT
         )
-        hint_um.grid(row=1, column=0, columnspan=3, sticky=tk.W, padx=5)
-        self.sub_norma_widgets.append(hint_um)
+        hint_um.pack(side=tk.LEFT)
+
+        def _chaqaloq_namuna():
+            hozir = var_um.get().strip()
+            kattalar = hozir if (hozir and not _ym.norma_yoshli(hozir)) else "3.4-20.5"
+            if hozir and _ym.norma_yoshli(hozir):
+                if not messagebox.askyesno(
+                        "Chaqaloq normalari",
+                        "Hozirgi yoshli norma almashtirilsinmi?\n\n" + hozir,
+                        parent=self.root):
+                    return
+            var_um.set(f"{_ym.BILIRUBIN_CHAQALOQ_NAMUNA}; Kattalar: {kattalar}")
+
+        ttk.Button(hint_fr, text="👶 Chaqaloq normalarini qo'yish",
+                   command=_chaqaloq_namuna).pack(side=tk.LEFT, padx=(8, 0))
 
         # --- Bog'langan bilirubin ---
         var_bog = tk.StringVar()
@@ -15325,8 +15469,13 @@ class MonoblokApp:
             _sana_fmt = f"{_p[2]}.{_p[1]}.{_p[0]}" if len(_p) == 3 else _s
         else:
             _sana_fmt = 'N/A'
+        # Yosh: chaqaloqda «12 kunlik» / «1 oy 3 kunlik» (ilgari «0» chiqardi)
+        try:
+            _yosh_txt = bemor_yosh_malumoti(data)[2] or data.get('yosh', 'N/A')
+        except Exception:
+            _yosh_txt = data.get('yosh', 'N/A')
         info = f"""F.I.SH: {data.get('fish', 'N/A')}
-Yosh: {data.get('yosh', 'N/A')}
+Yosh: {_yosh_txt}
 Jins: {data.get('jins', 'N/A')}
 Tug\'ilgan sana: {tug_fmt}{vazn_str}
 Telefon: {data.get('telefon', 'N/A')}
@@ -16678,6 +16827,14 @@ Sana: {_sana_fmt}"""
                 yosh_int = int(yosh) if yosh else None
             except:
                 yosh_int = None
+            # Chaqaloq: tahlil kunidagi yosh KUNLARDA (bilirubin normasi uchun)
+            _yosh_kun = None
+            try:
+                _yy, _yosh_kun, _ = bemor_yosh_malumoti(self.current_bemor_data)
+                if _yosh_kun is not None:
+                    yosh_int = _yy
+            except Exception:
+                _yosh_kun = None
 
             if not history_mode:
                 # test_results jadvalidan natijalarni yuklash
@@ -16853,7 +17010,7 @@ Sana: {_sana_fmt}"""
                                 "unit": _row.get('birlik', ''), "type": "categorical"}
                     _norma_text = _row.get('norma') or '-'
                     if _norma_text and _norma_text != '-' and (jins or yosh_int is not None):
-                        _sel = select_norma_by_patient(_norma_text, jins, yosh_int)
+                        _sel = select_norma_by_patient(_norma_text, jins, yosh_int, age_days=_yosh_kun)
                         if _sel:
                             _norma_text = _sel
                     return {"norma": _norma_text, "unit": _row.get('birlik', ''), "type": _tt}
@@ -17006,9 +17163,9 @@ Sana: {_sana_fmt}"""
                     except Exception:
                         pass
                     _um_raw, _um_unit = _bili_norma["umumiy"]
-                    nt = f"{select_norma_by_patient(_um_raw, jins, yosh_int) or _um_raw} {_um_unit}".strip()
+                    nt = f"{bilirubin_normasi_bemorga(_um_raw, 'umumiy', jins, yosh_int, _yosh_kun) or _um_raw} {_um_unit}".strip()
                     _bog_raw, _bog_unit = _bili_norma["bog_langan"]
-                    _bog_nt = f"{select_norma_by_patient(_bog_raw, jins, yosh_int) or _bog_raw} {_bog_unit}".strip()
+                    _bog_nt = f"{bilirubin_normasi_bemorga(_bog_raw, 'bog_langan', jins, yosh_int, _yosh_kun) or _bog_raw} {_bog_unit}".strip()
                     _erk_nt = f"= Umumiy − Bog‘langan {_um_unit}".strip()
                     row_idx += 1  # header qatori (birinchi sub-row shu bo'ladi)
                     row_idx -= 1  # undo – _insert_sub_row o'zi ko'taradi
@@ -24375,7 +24532,7 @@ Sana: {_sana_fmt}"""
         dialog.title(f"Natija Kiriting: {test_name}")
         # Komponentlar soniga qarab balandlikni dinamik hisoblash
         _n_comp = len(template.get("components", [])) if template.get("type") == "multi_component" else 1
-        _dlg_h = min(850, max(420, 130 + _n_comp * 100))
+        _dlg_h = min(850, max(420, 130 + _n_comp * 100 + (50 if _is_bilirubin_test(test_name) else 0)))
         dialog.geometry(f"620x{_dlg_h}")
         dialog.transient(self.root)
         dialog.grab_set()
@@ -24401,8 +24558,24 @@ Sana: {_sana_fmt}"""
         dialog.bind("<MouseWheel>", _on_mousewheel)
         
         # Sarlavha
-        ttk.Label(main_container, text=test_name, font=("Arial", 14, "bold")).pack(pady=(0, 20))
-        
+        ttk.Label(main_container, text=test_name, font=("Arial", 14, "bold")).pack(
+            pady=(0, 4 if _is_bilirubin_test(test_name) else 20))
+        if _is_bilirubin_test(test_name):
+            # Chaqaloq sariqligi: laborant yoshni (kunlarda) va normani qayerda
+            # o'zgartirishni shu yerning o'zida ko'rsin (egasi, 2026-12-17)
+            try:
+                _, _yk_h, _ym_matn = bemor_yosh_malumoti(self.current_bemor_data or {})
+            except Exception:
+                _yk_h, _ym_matn = None, ""
+            if _ym_matn:
+                ttk.Label(main_container, text=f"Bemor yoshi: {_ym_matn}  —  norma shu yoshga",
+                          font=("Arial", 10, "bold"),
+                          foreground="#B71C1C" if (_yk_h is not None and _yk_h < 31) else "#1F4E79"
+                          ).pack()
+            ttk.Label(main_container,
+                      text="Normani o'zgartirish: asosiy jadvalda «Norma» ustunida o'ng tugma",
+                      font=("Arial", 8), foreground="gray").pack(pady=(0, 14))
+
         # Komponentlar uchun maydonlar
         component_vars = {}
         component_entries = {}
@@ -24447,8 +24620,18 @@ Sana: {_sana_fmt}"""
                 if comp_unit:
                     ttk.Label(entry_frame, text=comp_unit, font=("Arial", 10)).pack(side=tk.LEFT, padx=5)
 
-                # Norma ko'rsatish
+                # Norma ko'rsatish — shu bemorning yoshi/jinsiga mosi (chaqaloq: kunlik)
                 comp_norma = component.get("norma", "")
+                try:
+                    _cbd = self.current_bemor_data or {}
+                    _yy, _yk, _ = bemor_yosh_malumoti(_cbd)
+                    _jn = _cbd.get('jins', '') or ''
+                    if _is_bilirubin_test(test_name) and comp_key in ('umumiy', 'bog_langan'):
+                        comp_norma = bilirubin_normasi_bemorga(comp_norma, comp_key, _jn, _yy, _yk)
+                    elif comp_norma and _ym.norma_yoshli(comp_norma):
+                        comp_norma = select_norma_by_patient(comp_norma, _jn, _yy, age_days=_yk) or comp_norma
+                except Exception as _ne:
+                    print(f"[OGOHLANTIRISH] komponent normasi yoshga moslanmadi: {_ne}")
                 if comp_norma:
                     ttk.Label(comp_frame, text=f"Norma: {comp_norma}",
                               font=("Arial", 8), foreground="gray").pack(anchor=tk.W, padx=5)
