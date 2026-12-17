@@ -214,6 +214,7 @@ TEST_GROUPS = ['GEM', 'BIO', 'IFA', 'URINE', 'TEST', 'COAG']
 # HDL=124; Mochevina=42, Kreatinin=41, Albumin=35, Siydik kislota=50).
 import bio_blanka as _bb
 import yosh_matni as _ym   # chaqaloq yoshi kun/oy bilan + bilirubin chaqaloq normasi
+import norma_jadval as _nj  # yosh/jins jadvali normasi: tanlash va blanka ko'rinishi (2026-12-18)
 import maxsus_jadval as _mj   # maxsus jadvallar (Nechiporenko, Spermogramma ...) nom/norma sozlamasi
 import funksiya_paketlari as _pkt   # litsenziya paketi (Start/Standart/Pro) — modul yoqilganmi
 LIPID_PANEL_MEMBER_IDS = set(_bb.panel_azolari('lipid'))
@@ -954,6 +955,15 @@ def select_norma_by_patient(norma_text: str, jins: str = "", yosh: int = None, a
     """
     if not norma_text:
         return norma_text
+    # Jadval oynasi yozgan shakl (hamma qator yosh/jins/«Kattalar») — norma_jadval tanlaydi:
+    # kun+jins birga, «≥18 yosh» (18 kiradi), ustma-ust yoshda eng tori (2026-12-18).
+    # Eski (faza, trimestr ...) normalar — pastdagi eski yo'l, o'zgarmagan.
+    try:
+        if _nj.jadval_formatimi(norma_text):
+            _t = _nj.tanla(norma_text, jins, yosh, age_days)
+            return _t if _t else norma_text
+    except Exception:
+        pass
     # Ajratuvchini aniqlash: nuqta-vergul, yangi qator, keyin harfdan oldingi vergul
     if ";" in norma_text:
         parts = [p.strip() for p in norma_text.split(";")]
@@ -1090,14 +1100,23 @@ def bilirubin_normasi_bemorga(norma_raw, kalit, jins="", yosh_yil=None, age_days
       2-5 kun: 26-205; Kattalar: 3.4-20.5») — o'shalardan mosi tanlanadi.
     * Oddiy norma («3.4-20.5») bo'lsa va bemor hayotining dastlabki 6 kunida —
       umumiy bilirubin uchun chaqaloq normasi (``yosh_matni.BILIRUBIN_CHAQALOQ``).
-    * Aks holda norma o'zgarmaydi."""
+    * Aks holda norma o'zgarmaydi.
+    Tanlash norma_jadval.tanla() bilan (blanka ko'rinishi bilan bir manba, 2026-12-18)."""
+    samarali = bilirubin_samarali_norma(norma_raw, kalit, age_days)
+    if samarali and _nj.yoshli(samarali):
+        return _nj.tanla(samarali, jins, yosh_yil, age_days) or samarali
+    return samarali
+
+
+def bilirubin_samarali_norma(norma_raw, kalit, age_days=None):
+    """Blankada ishlatiladigan TO'LIQ bilirubin normasi: laboratoriya yoshli normasi —
+    o'zi; oddiy norma («3.4-20.5») + 0–5 kunlik chaqaloq + umumiy bilirubin —
+    «0 kun: 24-149; 1 kun: 58-197; 2-5 kun: 26-205; Kattalar: 3.4-20.5» (dastur namunasi)."""
     raw = str(norma_raw or '').strip()
-    if raw and _ym.norma_yoshli(raw):
-        return select_norma_by_patient(raw, jins, yosh_yil, age_days=age_days) or raw
-    if kalit == 'umumiy':
-        n = _ym.bilirubin_chaqaloq_norma(age_days)
-        if n:
-            return n
+    if not raw or _nj.yoshli(raw):
+        return raw
+    if kalit == 'umumiy' and _ym.bilirubin_chaqaloq_norma(age_days):
+        return f"{_ym.BILIRUBIN_CHAQALOQ_NAMUNA}; Kattalar: {raw}"
     return raw
 
 
@@ -1366,7 +1385,9 @@ def _norma_line_is_bold(part: str, bold_hints: list, patient_jins: str = "") -> 
     if ':' in (part or ''):
         _cat = part.split(':', 1)[0].strip()
         _cat_yosh = _NORMA_JINS_RE.sub('', _cat).strip()
-        if any(c in _cat_yosh for c in '<>≥≤+') or re.search(r'\d+\s*(yosh|лет|год)', _cat_yosh.lower()):
+        # kun/hafta/oy ham (2026-12-18): «0 kun» hinti «10 kun» qatoriga substring bo'lib tushmasin
+        if any(c in _cat_yosh for c in '<>≥≤+') or re.search(
+                r'\d+\s*(yosh|лет|год|kun|hafta|oy\b|дн|нед|мес)', _cat_yosh.lower()):
             return any(h and h.strip().lower() == _cat.lower() for h in bold_hints)
     if (line_has_erkak or line_has_ayol) and other_hints:
         # Jins + yosh/faza birga: yosh/faza ham mos kelishi shart
@@ -1639,6 +1660,13 @@ def get_test_norma(test_name: str, jins: str = "", guruh: str = "", yosh: int = 
                         _matn_norma = "Har qanday qiymat norma hisoblanadi"
                     return {"norma": _matn_norma, "unit": result.get('birlik', ''), "type": "categorical"}
                 norma_text = result.get('norma', '-')
+                # Katta bemorga (18 yoshdan) bolalar/chaqaloq qatorlari kerak emas — oddiy
+                # kattalar normasi (egasi, 2026-12-18). Bola / yosh noma'lum — o'zgarmaydi.
+                try:
+                    _yosh_f = int(float(str(yosh).strip())) if yosh not in (None, '') else None
+                    norma_text = _nj.kattaga_filtr(norma_text, _yosh_f) or norma_text
+                except Exception:
+                    pass
 
                 # BARCHA NORMALAR TO'LIQ KO'RSATILADI — faqat bemorga mos kelgan qator qalin bo'ladi.
                 # select_norma_by_patient() endi norma textni filterlaMASDAn, faqat min/max olish uchun ishlatiladi.
@@ -1658,6 +1686,17 @@ def get_test_norma(test_name: str, jins: str = "", guruh: str = "", yosh: int = 
                 # tasodifiy oraliqqa solishtirmaymiz (noto'g'ri ↑/↓ bermaslik uchun)
                 _band_mos = bool(_hint_range) or (
                     selected_for_minmax and selected_for_minmax != norma_text)
+                # Jadval oynasi shakli (yosh/jins/«Kattalar») — qalin qator ham, strelka ham
+                # norma_jadval dan (bitta manba; kun/oy + jins birga ishlaydi). 2026-12-18
+                try:
+                    if _nj.jadval_formatimi(norma_text):
+                        _yf = int(float(str(yosh).strip())) if yosh not in (None, '') else None
+                        bold_hints = _nj.mos_kategoriyalar(norma_text, jins, _yf, None)
+                        _jt = _nj.tanla(norma_text, jins, _yf, None)
+                        selected_for_minmax = _jt or norma_text
+                        _band_mos = bool(_jt)
+                except Exception as _nje:
+                    print(f"[OGOHLANTIRISH] jadval normasi tanlanmadi: {_nje}")
 
                 norma_info = {
                     "norma": norma_text,   # TO'LIQ norma text (filtersiz)
@@ -3150,6 +3189,71 @@ def _add_multiline_norma(para, norma_text: str, size_pt: float = 11, bold_hints:
             para.add_run().add_break(WD_BREAK.LINE)
         is_bold = _norma_line_is_bold(part, bold_hints, patient_jins)
         _add_run_tnr(para, part, size_pt, bold=is_bold)
+
+
+# ── PANEL KOMPONENTI NORMASI BEMORGA (2026-12-18, egasi) ─────────────────────
+# Bilirubin, revmoproba, koagulogramma, lipid, buyrak panellarida komponent
+# normasi yoshga bog'liq bo'lsa (norma_jadval.yoshli):
+#   bola (18 yoshgacha) — hamma qatorlar, bemorga mosi QALIN;
+#   katta              — bolalar/chaqaloq qatorlari chiqmaydi (oddiy kattalar normasi).
+# Yoshga bog'liq bo'lmagan norma — oldingidek (_add_multiline_norma, qalinsiz).
+def _bemor_norma_konteksti(order_info):
+    """order_info → (jins, yosh_yil, yosh_kun) — panel normasini tanlash uchun."""
+    try:
+        yy, yk, _m = bemor_yosh_malumoti(order_info or {})
+    except Exception:
+        yy, yk = None, None
+    return ((order_info or {}).get('jins') or '', yy, yk)
+
+
+def _panel_norma_yoz(para, norma_text, size_pt=11, bemor=None):
+    """Panel komponenti normasini blanka katagiga yozish (bemorga moslab)."""
+    jins, yy, yk = bemor or ('', None, None)
+    qatorlar = None
+    try:
+        if norma_text and _nj.yoshli(norma_text):
+            qatorlar = _nj.korinish(norma_text, jins, yy, yk)
+    except Exception as e:
+        print(f"[OGOHLANTIRISH] panel normasi bemorga moslanmadi: {e}")
+    if not qatorlar:
+        _add_multiline_norma(para, norma_text, size_pt)
+        return
+    for i, (matn, qalin) in enumerate(qatorlar):
+        if i > 0:
+            para.add_run().add_break(WD_BREAK.LINE)
+        _add_run_tnr(para, matn, size_pt, bold=qalin)
+
+
+def _panel_norma_min_max(norma_text, bemor=None):
+    """↑/↓ uchun (min, max). Yoshga bog'liq normada — bemorga mos qator; mos qator
+    topilmasa (None, None) — tasodifiy oraliqqa solishtirilmaydi."""
+    jins, yy, yk = bemor or ('', None, None)
+    try:
+        if norma_text and _nj.yoshli(norma_text):
+            t = _nj.tanla(norma_text, jins, yy, yk)
+            return _parse_norma_min_max(t, jins) if t else (None, None)
+    except Exception as e:
+        print(f"[OGOHLANTIRISH] panel normasi tanlanmadi: {e}")
+    return _parse_norma_min_max(norma_text, jins)
+
+
+def _panel_norma_info(norma_text, bemor=None, unit=''):
+    """_get_result_color_and_arrow uchun norma_info. U norma MATNINI min/max dan ustun
+    o'qiydi — shuning uchun yoshga bog'liq normada tanlangan qator «selected_norma» ga
+    qo'yiladi; mos qator yo'q bo'lsa — toifali (tasodifiy oraliqqa solishtirilmaydi)."""
+    mn, mx = _panel_norma_min_max(norma_text, bemor)
+    info = {"norma": norma_text, "unit": unit, "type": "text", "min": mn, "max": mx}
+    try:
+        if norma_text and _nj.yoshli(norma_text):
+            jins, yy, yk = bemor or ('', None, None)
+            t = _nj.tanla(norma_text, jins, yy, yk)
+            if t:
+                info["selected_norma"] = t
+            else:
+                info.update(toifali=True, band_mos=False)
+    except Exception:
+        pass
+    return info
 
 def _set_para_spacing(para, before=0, after=0, line_spacing=None):
     para.paragraph_format.space_before    = Pt(before)
@@ -5486,12 +5590,14 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
     BILI_ROWS = _shablon_normasini_qoy(BILI_ROWS, _bili_tid,
                                        next((t.get('nomi') for t in bili_tests if t.get('nomi')), 'Bilirubin'))
     BILI_ROWS, _ = _bb.panel_qatorlari('bilirubin', BILI_ROWS, bili_result_data)
-    # Norma — bemorning TAHLIL kunidagi yoshiga (chaqaloq: kunlarda; 2026-12-17)
+    # Norma — bemorning TAHLIL kunidagi yoshiga (chaqaloq: kunlarda; 2026-12-17).
+    # 2026-12-18 (egasi): bolaga hamma yosh qatorlari, mosi qalin; kattaga oddiy norma —
+    # _panel_norma_yoz / _panel_norma_min_max (to'liq norma beriladi, tanlov ichkarida).
+    _bemor = _bemor_norma_konteksti(order_info)
     try:
-        _yy, _yk, _ = bemor_yosh_malumoti(order_info)
         BILI_ROWS = [
             (r[0], r[1],
-             bilirubin_normasi_bemorga(r[2], r[1], jins, _yy, _yk) if r[1] in ('umumiy', 'bog_langan') else r[2],
+             bilirubin_samarali_norma(r[2], r[1], _bemor[2]) if r[1] in ('umumiy', 'bog_langan') else r[2],
              r[3]) + tuple(r[4:])
             for r in BILI_ROWS]
     except Exception as _be:
@@ -5528,7 +5634,7 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
         p1 = cells_r[1].paragraphs[0]
         p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p1, 0, 0, line_spacing=1)
-        _mn, _mx = _parse_norma_min_max(norma, jins)
+        _mn, _mx = _panel_norma_min_max(norma, _bemor)
         _rc, _ra = _get_result_color_and_arrow(val_str, {"min": _mn, "max": _mx}, jins)
         _add_run_tnr(p1, val_str + (_ra or ''), 11, bold=True, color_rgb=_rc)
         if _prev:
@@ -5537,7 +5643,7 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
         p2 = cells_r[_cN].paragraphs[0]
         p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p2, 0, 0, line_spacing=1)
-        _add_multiline_norma(p2, norma, 11)
+        _panel_norma_yoz(p2, norma, 11, _bemor)
         p3 = cells_r[_cU].paragraphs[0]
         p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -5718,6 +5824,7 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
                 LIPID_ROWS[i] = (name, key, db_norma, db_unit or unit)
     # Nom/norma/birlik/tartib/ko'rinish — bio_blanka sozlamasi (bazadagidan ustun)
     LIPID_ROWS, _ = _bb.panel_qatorlari('lipid', LIPID_ROWS, lipid_data)
+    _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
 
     # Vrachlar uchun ruscha nomlar — modul darajasidagi LIPID_RU_NAMES
 
@@ -5765,7 +5872,7 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
         p1 = cells_r[1].paragraphs[0]
         p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p1, 0, 0, line_spacing=1)
-        _mn, _mx = _parse_norma_min_max(norma, jins)
+        _mn, _mx = _panel_norma_min_max(norma, _bemor)
         _rc, _ra = _get_result_color_and_arrow(val_str, {"min": _mn, "max": _mx}, jins)
         _add_run_tnr(p1, val_str + (_ra or ''), 11, bold=True, color_rgb=_rc)
         if _prev:
@@ -5774,7 +5881,7 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
         p2 = cells_r[_cN].paragraphs[0]
         p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p2, 0, 0, line_spacing=1)
-        _add_multiline_norma(p2, norma, 11)
+        _panel_norma_yoz(p2, norma, 11, _bemor)
         p3 = cells_r[_cU].paragraphs[0]
         p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -5889,6 +5996,7 @@ def _create_buyrak_paneli_section(doc, buyrak_tests: list, test_results: dict, o
 
     # Tahlil nomlarini va normalarini DB dan individual tahlil ID bo'yicha olish
     jins_bp = (order_info.get('jins') or '') if order_info else ''
+    _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
     yosh_bp = order_info.get('yosh') if order_info else None
     try:
         yosh_bp_int = int(yosh_bp) if yosh_bp else 0
@@ -6002,6 +6110,10 @@ def _create_buyrak_paneli_section(doc, buyrak_tests: list, test_results: dict, o
             _unit_display = unit
             _mn, _mx = _parse_norma_min_max(norma, jins_bp)
             _rc, _ra = _get_result_color_and_arrow(val_str, {"norma": norma, "min": _mn, "max": _mx}, jins_bp)
+        # Yoshga bog'liq norma (bola/kattalar qatorlari) — strelka bemorga mos qatorga
+        if key != 'gfr' and _nj.yoshli(_norma_display):
+            _rc, _ra = _get_result_color_and_arrow(
+                val_str, _panel_norma_info(_norma_display, _bemor), jins_bp)
         # GFR uchun norma matnini qiymatga qarab qisqartirish
         if key == 'gfr' and val_str:
             try:
@@ -6034,7 +6146,7 @@ def _create_buyrak_paneli_section(doc, buyrak_tests: list, test_results: dict, o
         p2 = cells_r[_cN].paragraphs[0]
         p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p2, 0, 0, line_spacing=1)
-        _add_multiline_norma(p2, _norma_display, 11)
+        _panel_norma_yoz(p2, _norma_display, 11, _bemor)
         p3 = cells_r[_cU].paragraphs[0]
         p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -6042,8 +6154,10 @@ def _create_buyrak_paneli_section(doc, buyrak_tests: list, test_results: dict, o
     doc.add_paragraph()
 
 
-def _add_revmo_row_to_table(table, sub_name, val_str, norma_str, unit_str, jins):
-    """REVMOPROBA jadvaliga bitta qator qo'shish (RF/CRP/ASLO)."""
+def _add_revmo_row_to_table(table, sub_name, val_str, norma_str, unit_str, jins, bemor=None):
+    """REVMOPROBA jadvaliga bitta qator qo'shish (RF/CRP/ASLO).
+    bemor = (jins, yosh_yil, yosh_kun) — yoshga bog'liq norma bemorga moslanadi (2026-12-18)."""
+    bemor = bemor or (jins, None, None)
     row = table.add_row()
     _keep_row_together(row)
     cells_r = row.cells
@@ -6062,8 +6176,7 @@ def _add_revmo_row_to_table(table, sub_name, val_str, norma_str, unit_str, jins)
     if val_display == '':
         val_display = '-'
     # Norma ob'ektini tuzish (rang/o'q uchun)
-    _rm_min, _rm_max = _parse_norma_min_max(norma_str, jins)
-    _norma_info = {"norma": norma_str, "unit": unit_str, "type": "text", "min": _rm_min, "max": _rm_max}
+    _norma_info = _panel_norma_info(norma_str, bemor, unit_str)
     res_color, res_arrow = _get_result_color_and_arrow(val_display, _norma_info, jins)
     # Manfiy (-) norma bo'lsa va natija boshqacha bo'lsa — qizil rang
     if (not res_color and val_display != '-'
@@ -6074,7 +6187,7 @@ def _add_revmo_row_to_table(table, sub_name, val_str, norma_str, unit_str, jins)
     p2 = cells_r[2].paragraphs[0]
     p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
     _set_para_spacing(p2, 0, 0, line_spacing=1)
-    _add_multiline_norma(p2, norma_str or '-', 11)
+    _panel_norma_yoz(p2, norma_str or '-', 11, bemor)
     p3 = cells_r[3].paragraphs[0]
     p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
     _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -6083,6 +6196,7 @@ def _add_revmo_row_to_table(table, sub_name, val_str, norma_str, unit_str, jins)
 def _create_revmoproba_auto_section(doc, revmo_tests: list, test_results: dict, order_info: dict):
     """REVMOPROBA to'liq (avtomat) bo'limini 3 ta alohida qator bilan yaratish."""
     jins = (order_info.get('jins') or '')
+    _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
 
     heading = doc.add_paragraph()
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -6120,19 +6234,20 @@ def _create_revmoproba_auto_section(doc, revmo_tests: list, test_results: dict, 
         # 0 natija "5 dan kam" bo'lib chiqadi (_quyi_chegara_matn ga qarang)
         _add_revmo_row_to_table(table, "CRP (S-reaktivniy belok) avtomat",
                                 _quyi_chegara_matn('crp', rd.get('crp', '')),
-                                crp_n.get('norma', '-'), crp_n.get('unit', 'mg/l'), jins)
+                                crp_n.get('norma', '-'), crp_n.get('unit', 'mg/l'), jins, _bemor)
         _add_revmo_row_to_table(table, "RF (Revmatoidniy faktor) avtomat",
                                 _quyi_chegara_matn('rf', rd.get('rf', '')),
-                                rf_n.get('norma', '-'), rf_n.get('unit', 'ME/ml'), jins)
+                                rf_n.get('norma', '-'), rf_n.get('unit', 'ME/ml'), jins, _bemor)
         _add_revmo_row_to_table(table, "ASLO (Antistreptolizin-O) avtomat",
                                 _quyi_chegara_matn('aslo', rd.get('aslo', '')),
-                                aslo_n.get('norma', '-'), aslo_n.get('unit', 'ME/ml'), jins)
+                                aslo_n.get('norma', '-'), aslo_n.get('unit', 'ME/ml'), jins, _bemor)
     doc.add_paragraph()
 
 def _create_revmoproba_qolda_section(doc, revmo_tests: list, test_results: dict, order_info: dict):
     """REVMOPROBA to'liq (qo'lda) bo'limini 3 ta alohida qator bilan yaratish.
     Har bir komponent norma: Manfiy (-)"""
     jins = (order_info.get('jins') or '')
+    _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
 
     heading = doc.add_paragraph()
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -6168,13 +6283,13 @@ def _create_revmoproba_qolda_section(doc, revmo_tests: list, test_results: dict,
         aslo_n = comp_normas.get('aslo', {})
         _add_revmo_row_to_table(table, "CRP (S-reaktivniy belok)",
                                 rd.get('crp', ''),
-                                crp_n.get('norma', 'Manfiy (-)'), crp_n.get('unit', 'mg/l'), jins)
+                                crp_n.get('norma', 'Manfiy (-)'), crp_n.get('unit', 'mg/l'), jins, _bemor)
         _add_revmo_row_to_table(table, "RF (Revmatoidniy faktor)",
                                 rd.get('rf', ''),
-                                rf_n.get('norma', 'Manfiy (-)'), rf_n.get('unit', 'ME/ml'), jins)
+                                rf_n.get('norma', 'Manfiy (-)'), rf_n.get('unit', 'ME/ml'), jins, _bemor)
         _add_revmo_row_to_table(table, "ASLO (Antistreptolizin-O)",
                                 rd.get('aslo', ''),
-                                aslo_n.get('norma', 'Manfiy (-)'), aslo_n.get('unit', 'ME/ml'), jins)
+                                aslo_n.get('norma', 'Manfiy (-)'), aslo_n.get('unit', 'ME/ml'), jins, _bemor)
     doc.add_paragraph()
 
 # ── OLDINGI NATIJA USTUNI (2026-10-17) ───────────────────────────────────────
@@ -6675,7 +6790,7 @@ def create_results_table(doc: Document, tests: list, group: str, order_info: dic
                                 kp2 = kc[_cN].paragraphs[0]
                                 kp2.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                 _set_para_spacing(kp2, 0, 0, line_spacing=1)
-                                _add_multiline_norma(kp2, sub_nr, 11)
+                                _panel_norma_yoz(kp2, sub_nr, 11, _bemor_norma_konteksti(order_info))
                                 kp3 = kc[_cU].paragraphs[0]
                                 kp3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                 _set_para_spacing(kp3, 0, 0, line_spacing=1)
@@ -6740,7 +6855,7 @@ def create_results_table(doc: Document, tests: list, group: str, order_info: dic
                                     _kp2 = _kc[_cN].paragraphs[0]
                                     _kp2.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                     _set_para_spacing(_kp2, 0, 0, line_spacing=1)
-                                    _add_multiline_norma(_kp2, _snr, 11)
+                                    _panel_norma_yoz(_kp2, _snr, 11, _bemor_norma_konteksti(order_info))
                                     _kp3 = _kc[_cU].paragraphs[0]
                                     _kp3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                     _set_para_spacing(_kp3, 0, 0, line_spacing=1)
@@ -8861,7 +8976,7 @@ def generate_unified_blank(order_id):
                                     p2k1 = kc2[1].paragraphs[0]; p2k1.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                     _add_run_tnr(p2k1, str(sv), 11, bold=True)
                                     p2k2 = kc2[2].paragraphs[0]; p2k2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                    _add_multiline_norma(p2k2, snr, 11)
+                                    _panel_norma_yoz(p2k2, snr, 11, _bemor_norma_konteksti(order_info))
                                     p2k3 = kc2[3].paragraphs[0]; p2k3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                     _add_run_tnr(p2k3, su, 11)
                                 koag2_expanded = True
@@ -8953,7 +9068,7 @@ def generate_unified_blank(order_id):
                                 _add_run_tnr(p_rm1, str(sv_rm), 11, bold=True)
                                 p_rm2 = kc_rm[2].paragraphs[0]; p_rm2.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                 _set_para_spacing(p_rm2, 0, 0, line_spacing=1)
-                                _add_multiline_norma(p_rm2, snr_rm, 11)
+                                _panel_norma_yoz(p_rm2, snr_rm, 11, _bemor_norma_konteksti(order_info))
                                 p_rm3 = kc_rm[3].paragraphs[0]; p_rm3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                 _set_para_spacing(p_rm3, 0, 0, line_spacing=1)
                                 _add_run_tnr(p_rm3, su_rm, 11)
@@ -9021,7 +9136,7 @@ def generate_unified_blank(order_id):
                                         p2 = cells_r[2].paragraphs[0]
                                         p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                         _set_para_spacing(p2, 0, 0, line_spacing=1)
-                                        _add_multiline_norma(p2, sub_norma, 11)
+                                        _panel_norma_yoz(p2, sub_norma, 11, _bemor_norma_konteksti(order_info))
                                         p3 = cells_r[3].paragraphs[0]
                                         p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                                         _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -9214,9 +9329,10 @@ def generate_unified_blank(order_id):
 
                         # Umumiy uchun yoshga qarab norma tanlash
                         _um_norma_raw, _um_unit = _bili_norma["umumiy"]
-                        _um_norma = bilirubin_normasi_bemorga(
-                            _um_norma_raw, 'umumiy', jins, yosh_int, _age_days_bili
-                        ) or _um_norma_raw
+                        # To'liq norma — bolaga hamma qatorlar (mosi qalin), kattaga oddiy (2026-12-18)
+                        _bemor_bili = (jins, yosh_int, _age_days_bili)
+                        _um_norma = bilirubin_samarali_norma(
+                            _um_norma_raw, 'umumiy', _age_days_bili) or _um_norma_raw
 
                         # Erkin = Umumiy - Bog'langan (avtomatik hisoblash)
                         _um_val  = bili_rd.get('umumiy',     '')
@@ -9232,9 +9348,8 @@ def generate_unified_blank(order_id):
                                 pass
 
                         _bog_norma_raw, _bog_unit = _bili_norma["bog_langan"]
-                        _bog_norma = bilirubin_normasi_bemorga(
-                            _bog_norma_raw, 'bog_langan', jins, yosh_int, _age_days_bili
-                        ) or _bog_norma_raw
+                        _bog_norma = bilirubin_samarali_norma(
+                            _bog_norma_raw, 'bog_langan', _age_days_bili) or _bog_norma_raw
 
                         tbl_b = _make_4col_table(doc, "BIO")
                         for _brow_name, _bkey, _bnorma, _bunit in [
@@ -9252,7 +9367,7 @@ def generate_unified_blank(order_id):
                             p1 = cr[1].paragraphs[0]; p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
                             _set_para_spacing(p1, 0, 0, line_spacing=1); _add_run_tnr(p1, _bval, 11, bold=True)
                             p2 = cr[2].paragraphs[0]; p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(p2, 0, 0, line_spacing=1); _add_multiline_norma(p2, _bnorma, 11)
+                            _set_para_spacing(p2, 0, 0, line_spacing=1); _panel_norma_yoz(p2, _bnorma, 11, _bemor_bili)
                             p3 = cr[3].paragraphs[0]; p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                             _set_para_spacing(p3, 0, 0, line_spacing=1); _add_run_tnr(p3, _bunit, 11)
                         doc.add_paragraph()
@@ -9852,6 +9967,11 @@ class TahlilKiritishOynasi:
                                     "<12 yosh: 0-10, >12 yosh: 2-25  ·  1-trimestr: 36-240",
                  font=("Arial", 8), foreground="gray", wraplength=440,
                  justify=tk.LEFT).grid(row=0, column=0, sticky=tk.W)
+        # Yoshga/jinsga qarab normani jadvalda kiritish (2026-12-18) — matn yozuvini bilish shart emas
+        ttk.Button(_norma_izoh, text="📋 Yosh/jins jadvali",
+                   command=lambda: self._norma_jadval_och(
+                       self.norma_var, self.tahlil_nomi_var.get().strip() or "Norma",
+                       self.birlik_var.get().strip())).grid(row=0, column=1, sticky=tk.E, padx=(6, 0))
         # IFA maslahati (guruh IFA bo'lganda ko'rinadi) — _ifa_maslahat_yangila()
         self._ifa_frame = ttk.Frame(_norma_izoh)
         self._ifa_frame.grid(row=1, column=0, sticky=tk.EW, pady=(2, 0))
@@ -10293,7 +10413,9 @@ class TahlilKiritishOynasi:
             
             cursor.close()
             conn.close()
-            
+
+            self._blanka_sozlama_ustunligi(tahlil_nomi)
+
             if getattr(self, "_tahrir_nomi", None):
                 _xabar("Saqlandi", f"«{tahlil_nomi}» normasi saqlandi:\n{norma_final or '—'}")
                 self._yop_va_xabar()
@@ -10654,6 +10776,16 @@ class TahlilKiritishOynasi:
         ttk.Button(hint_fr, text="👶 Chaqaloq normalarini qo'yish",
                    command=_chaqaloq_namuna).pack(side=tk.LEFT, padx=(8, 0))
 
+        def _um_jadval():
+            hozir = var_um.get().strip()
+            kattalar = (_nj.tanla(hozir, "Erkak", 40, None) if hozir else "") or "3.4-20.5"
+            self._norma_jadval_och(
+                var_um, "Umumiy bilirubin", "mkmol/l",
+                [("👶 Chaqaloq namunasi", f"{_ym.BILIRUBIN_CHAQALOQ_NAMUNA}; Kattalar: {kattalar}")])
+
+        # Jadvalda kiritish (2026-12-18): Yoshdan/Yoshgacha/Birlik/Jins/Norma
+        ttk.Button(hint_fr, text="📋 Yosh jadvali", command=_um_jadval).pack(side=tk.LEFT, padx=(6, 0))
+
         # --- Bog'langan bilirubin ---
         var_bog = tk.StringVar()
         self.sub_norma_vars["bog_langan"] = var_bog
@@ -10666,6 +10798,7 @@ class TahlilKiritishOynasi:
         ulbl_bog = ttk.Label(self.sub_norma_frame, text="mkmol/l", font=("Arial", 9), foreground="gray")
         ulbl_bog.grid(row=2, column=2, sticky=tk.W, padx=5, pady=2)
         self.sub_norma_widgets.append(ulbl_bog)
+        self._jadval_tugma(2, var_bog, "Bog'langan bilirubin", "mkmol/l")
 
         # --- Erkin bilirubin (avtomatik) ---
         var_erk = tk.StringVar(value="")
@@ -10681,9 +10814,77 @@ class TahlilKiritishOynasi:
         auto_lbl.grid(row=3, column=1, columnspan=2, sticky=tk.W, padx=5, pady=2)
         self.sub_norma_widgets.append(auto_lbl)
 
+    def _blanka_sozlama_ustunligi(self, tahlil_nomi):
+        """Tizim Sozlamalari → «🧾 Blanka ko'rinishi» da shu panel komponentiga BOSHQA norma
+        yozilgan bo'lsa — u blankada katalog normasidan USTUN turadi (bio_blanka.panel_qatorlari),
+        ya'ni hozir saqlangan norma blankaga chiqmaydi. Ogohlantiramiz va o'chirishni taklif
+        qilamiz (2026-12-18)."""
+        try:
+            tn = (tahlil_nomi or "").lower()
+            if 'bilirubin' in tn or 'билирубин' in tn:
+                panel = 'bilirubin'
+            elif _is_lipid_spektri_test(tn):
+                panel = 'lipid'
+            elif _is_buyrak_paneli_test(tn):
+                panel = 'buyrak'
+            else:
+                return
+            s = _bb.sozlama(force=True)
+            farqlar = []
+            for q in s["panellar"][panel]["qatorlar"]:
+                var = self.sub_norma_vars.get(q.get("kod"))
+                yangi = var.get().strip() if var else ""
+                eski = (q.get("norma") or "").strip()
+                if eski and yangi and eski != yangi:
+                    farqlar.append((q, eski, yangi))
+            if not farqlar:
+                return
+            matn = "\n".join(f"• {q.get('nom') or q.get('standart') or q['kod']}: «{eski}»"
+                             for q, eski, _y in farqlar)
+            if not messagebox.askyesno(
+                    "Blanka sozlamasidagi norma",
+                    "«🧾 Blanka ko'rinishi» sozlamasida bu ko'rsatkichlarga boshqa norma yozilgan — "
+                    "blankada o'sha chiqadi, hozir saqlangan norma EMAS:\n\n" + matn +
+                    "\n\nU yerdagini o'chirib, hozir saqlangan normani ishlatamizmi?",
+                    parent=self.root):
+                return
+            for q, _e, _y in farqlar:
+                q["norma"] = ""
+            if not _bb.saqla(s):
+                messagebox.showwarning("Blanka sozlamasi",
+                                       "Blanka sozlamasi saqlanmadi — uni Tizim Sozlamalarida qo'lda tozalang.",
+                                       parent=self.root)
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] blanka sozlamasi normasi tekshirilmadi: {e}")
+
+    def _norma_jadval_och(self, var, sarlavha, birlik="", namunalar=None):
+        """«📋 Yosh/jins jadvali» — norma_jadval oynasi; saqlansa maydonga yangi matn qo'yiladi
+        (bazaga oyna pastidagi «Saqlash» bilan yoziladi)."""
+        try:
+            yangi = _nj.ochish_oyna(self.root, var.get(), sarlavha, birlik, namunalar)
+        except Exception as e:
+            messagebox.showerror("Xato", f"Jadval oynasi ochilmadi: {e}", parent=self.root)
+            return
+        if yangi is not None:
+            var.set(yangi)
+
+    def _jadval_tugma(self, row, var, sarlavha, birlik="", namunalar=None):
+        """Sub-norma qatori oxiriga «📋» tugmasi (3-ustun)."""
+        b = ttk.Button(self.sub_norma_frame, text="📋", width=3,
+                       command=lambda: self._norma_jadval_och(var, sarlavha, birlik, namunalar))
+        b.grid(row=row, column=3, sticky=tk.W, padx=(0, 5), pady=2)
+        self.sub_norma_widgets.append(b)
+        return b
+
     def _build_sub_norma_fields(self, components):
         """Sub-norma maydonlarini yaratish: [(key, name, unit), ...]"""
         self.sub_norma_frame.columnconfigure(1, weight=1)
+        # Yoshga/jinsga qarab norma — har qator oxirida «📋» (jadval oynasi), 2026-12-18
+        _iz = ttk.Label(self.sub_norma_frame,
+                        text="Yoshga yoki jinsga qarab norma: qator oxiridagi «📋» tugmasi.",
+                        font=("Arial", 7), foreground="gray")
+        _iz.grid(row=len(components), column=0, columnspan=4, sticky=tk.W, padx=5)
+        self.sub_norma_widgets.append(_iz)
         for i, (key, name, unit) in enumerate(components):
             var = tk.StringVar()
             self.sub_norma_vars[key] = var
@@ -10699,6 +10900,8 @@ class TahlilKiritishOynasi:
             ulbl = ttk.Label(self.sub_norma_frame, text=unit, font=("Arial", 9), foreground="gray")
             ulbl.grid(row=i, column=2, sticky=tk.W, padx=5, pady=2)
             self.sub_norma_widgets.append(ulbl)
+            if "avtomatik" not in name.lower():   # hisoblanadigan qatorlar normasi saqlanmaydi
+                self._jadval_tugma(i, var, name, unit)
 
     def get_sub_norma_result_template(self, test_name_lower):
         """Sub-norma varlaridan result_template JSON qaytarish"""
@@ -17187,11 +17390,26 @@ Sana: {_sana_fmt}"""
                     rd = _parse_json_result(test_id)
                     is_auto = 'avtomat' in test_name_lower
                     sfx = " avtomat" if is_auto else ""
-                    # qo'lda uchun norma "Manfiy (-)", avtomat uchun "-"
+                    # qo'lda uchun norma "Manfiy (-)", avtomat uchun "-" — katalogda
+                    # (Norma ustunida o'ng tugma → «Normani o'zgartirish») yozilgan bo'lsa o'sha,
+                    # yoshga bog'liq bo'lsa — shu bemorga mosi (2026-12-18)
                     nt = "-" if is_auto else "Manfiy (-)"
-                    _insert_sub_row(f"CRP (S-reaktivniy belok){sfx}",  "crp",  str(rd.get('crp', '')),  nt)
-                    _insert_sub_row(f"RF (Revmatoidniy faktor){sfx}",  "rf",   str(rd.get('rf', '')),   nt)
-                    _insert_sub_row(f"ASLO (Antistreptolizin-O){sfx}", "aslo", str(rd.get('aslo', '')), nt)
+                    try:
+                        _rn = _get_revmoproba_component_normas(test_name)
+                    except Exception:
+                        _rn = {}
+
+                    def _rm_nt(_k):
+                        _c = _rn.get(_k) or {}
+                        _n = (_c.get('norma') or '').strip() or nt
+                        if _nj.yoshli(_n):
+                            _n = _nj.tanla(_n, jins, yosh_int, _yosh_kun) or _n
+                        if _n in ('-', 'Manfiy (-)'):
+                            return _n
+                        return f"{_n} {(_c.get('unit') or '').strip()}".strip()
+                    _insert_sub_row(f"CRP (S-reaktivniy belok){sfx}",  "crp",  str(rd.get('crp', '')),  _rm_nt('crp'))
+                    _insert_sub_row(f"RF (Revmatoidniy faktor){sfx}",  "rf",   str(rd.get('rf', '')),   _rm_nt('rf'))
+                    _insert_sub_row(f"ASLO (Antistreptolizin-O){sfx}", "aslo", str(rd.get('aslo', '')), _rm_nt('aslo'))
 
                 elif is_hav:
                     # Gepatit A ekspress: IgM va IgG — alohida sub-qatorlar
@@ -17205,12 +17423,23 @@ Sana: {_sana_fmt}"""
                     rd = _parse_json_result(test_id)
                     norma_info = _get_norma_fast(test_name)
                     nt = norma_info.get("norma", "-")
-                    _insert_sub_row("PT sekundalarda",          "pt_sek",     str(rd.get('pt_sek', '')),     "13-15 sek")
-                    _insert_sub_row("PT bo\u2018yicha Kviku (%)", "pt_kviku",   str(rd.get('pt_kviku', '')),   "70-100 %")
-                    _insert_sub_row("MNO / INR",                "pt_mno",     str(rd.get('pt_mno', '')),     "0.9-1.15 INR")
-                    _insert_sub_row("Trombin vaqti (TT)", "tt",         str(rd.get('tt', '')),         "10.3-30.0 sek")
-                    _insert_sub_row("ACHTV",                    "achtv",      str(rd.get('achtv', '')),      "25.4-36.9 sek")
-                    _insert_sub_row("Fibrinogen",               "fibrinogen", str(rd.get('fibrinogen', '')), "2.0-4.0 g/l")
+                    _kg_rows = [
+                        ("PT sekundalarda",            "pt_sek",     "13-15",     "sek"),
+                        ("PT bo\u2018yicha Kviku (%)", "pt_kviku",   "70-100",    "%"),
+                        ("MNO / INR",                  "pt_mno",     "0.9-1.15",  "INR"),
+                        ("Trombin vaqti (TT)",         "tt",         "10.3-30.0", "sek"),
+                        ("ACHTV",                      "achtv",      "25.4-36.9", "sek"),
+                        ("Fibrinogen",                 "fibrinogen", "2.0-4.0",   "g/l"),
+                    ]
+                    # Katalogdagi sub-normalar (blankadagi bilan bir xil); yoshga bog'liq bo'lsa - bemorga
+                    try:
+                        _kg_rows = _shablon_normasini_qoy(_kg_rows, test.get('tahlil_id'), test_name)
+                    except Exception:
+                        pass
+                    for _kn, _kk, _knr, _ku in _kg_rows:
+                        if _nj.yoshli(_knr):
+                            _knr = _nj.tanla(_knr, jins, yosh_int, _yosh_kun) or _knr
+                        _insert_sub_row(_kn, _kk, str(rd.get(_kk, '')), f"{_knr} {_ku}".strip())
 
                 elif is_gtt:
                     # GTT: natoshchak, 1 soat, 2 soat sub-qatorlari
