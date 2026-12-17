@@ -11416,6 +11416,15 @@ class MonoblokApp:
         
         # Database ulanishini tekshirish (dastur ishga tushganda)
         self.root.after(1000, self.check_db_on_startup)
+        # 💾 Kun zaxirasi (2026-12-17): baza shu kompyuterda bo'lsa — o'z bazasi;
+        # serverda bo'lsa va Sozlamalar → Zaxira da yoqilgan bo'lsa — server bazasining
+        # nusxasi shu kompyuterga. Har 10 daqiqada «kerakmi?» (kassa yopildimi / soat).
+        try:
+            import baza_zaxira as _bz_avto
+            _bz_avto.avto_rejalashtir(self.root, kechikish_ms=180_000,
+                                      cfg=lambda: dict(DB_CONFIG), ogohlantirish=False)
+        except Exception as _bz_e:
+            print(f"[OGOHLANTIRISH] Kun zaxirasi rejalashtirilmadi: {_bz_e}")
 
         # Registratsiyadan "shu bemorni och" so'rovini kutish.
         # 200 ms (ilgari 1500): registratsiya so'rov faylini dastur ishga
@@ -26421,6 +26430,214 @@ Sana: {_sana_fmt}"""
                  "ko'chirilmaydi.",
             foreground="#555", justify=tk.LEFT, wraplength=600).grid(
             row=3, column=0, columnspan=2, sticky=tk.W, padx=8, pady=(10, 8))
+
+        # ───────────────────────── ZAXIRA ───────────────────────────────
+        # 2026-12-17 (egasi): server buzilsa ham kechagi baza shu kompyuterda
+        # qolsin. Natija dasturi ochiq turadi — kassa yopilganda yoki belgilangan
+        # soatda server bazasining zaxirasini TARMOQ ORQALI O'ZI oladi va O'Z
+        # diskiga yozadi (tarmoq papkasi shart emas). Fayl shu kompyuter va SERVER
+        # kalitida shifrlangan — serverga olib borib Baza ustasi bilan tiklanadi.
+        tab_zx = ttk.Frame(nb)
+        nb.add(tab_zx, text="💾 Zaxira")
+        tab_zx.columnconfigure(0, weight=1)
+        tab_zx.rowconfigure(6, weight=1)
+        try:
+            import baza_zaxira as _bz
+        except Exception as _ze:
+            _bz = None
+            ttk.Label(tab_zx, text=f"Zaxira moduli yuklanmadi:\n{_ze}", foreground="#c0392b",
+                      justify=tk.LEFT).grid(row=0, column=0, sticky=tk.W, padx=8, pady=8)
+
+        if _bz is not None:
+            def _zx_cfg():
+                return dict(DB_CONFIG)
+
+            _zx_lokal = _bz._lokalmi(_zx_cfg())
+            _zs = _bz.sozlama_oqi()
+            ttk.Label(tab_zx, justify=tk.LEFT, wraplength=640, foreground="#555", text=(
+                ("Baza SHU kompyuterda — har kuni kassa yopilganda (yoki belgilangan soatda) "
+                 "shifrlangan zaxira olinadi. Saqlanadi: bugungi + kechagi + 1 ehtiyot."
+                 if _zx_lokal else
+                 f"Baza SERVERDA ({DB_CONFIG.get('host')}). Yoqilsa — server bazasining kun "
+                 "zaxirasi SHU kompyuterga ham olinadi: server buzilsa yoki o'chsa ham kechagi "
+                 "baza shu yerda qoladi. Fayl shu kompyuter va server kalitida shifrlangan "
+                 "(boshqa joyda ochilmaydi). Saqlanadi: bugungi + kechagi + 1 ehtiyot.")
+            )).grid(row=0, column=0, sticky=tk.W, padx=8, pady=(10, 6))
+
+            _zx_holat = tk.Label(tab_zx, text="", justify=tk.LEFT, font=("Consolas", 9),
+                                 bg="#f5f5fa", anchor="w", wraplength=640)
+            _zx_holat.grid(row=1, column=0, sticky="ew", padx=8, ipady=5, ipadx=8, pady=(0, 8))
+
+            _zf = ttk.Frame(tab_zx)
+            _zf.grid(row=2, column=0, sticky="w", padx=8)
+            _zx_avto = tk.BooleanVar(value=bool(_zs.get("masofaviy") if not _zx_lokal
+                                                else _zs.get("avto", True)))
+            ttk.Checkbutton(_zf, variable=_zx_avto, text=(
+                "Har kuni avtomatik zaxiralash" if _zx_lokal else
+                "Server bazasining kunlik nusxasini SHU kompyuterda saqlash")
+            ).grid(row=0, column=0, columnspan=4, sticky=tk.W)
+            _zx_kassa = tk.BooleanVar(value=bool(_zs.get("kassada", True)))
+            ttk.Checkbutton(_zf, text="💰 Kassa yopilganda", variable=_zx_kassa).grid(
+                row=1, column=0, sticky=tk.W, padx=(20, 12))
+            ttk.Label(_zf, text="Kassa yopilmasa, soat:").grid(row=1, column=1, sticky=tk.W)
+            _zx_soat = tk.StringVar(value=str(_zs.get("kun_oxiri", _bz.KUN_OXIRI_STANDART) or ""))
+            _zx_soat_e = ttk.Entry(_zf, textvariable=_zx_soat, width=6, justify="center")
+            _zx_soat_e.grid(row=1, column=2, sticky=tk.W, padx=4)
+            ttk.Label(_zf, text="(bo'sh = faqat kassada)", foreground="#777").grid(
+                row=1, column=3, sticky=tk.W)
+
+            ttk.Label(tab_zx, text="Saqlash papkasi:", font=("Arial", 9, "bold")).grid(
+                row=3, column=0, sticky=tk.W, padx=8, pady=(10, 0))
+            _zpf = ttk.Frame(tab_zx)
+            _zpf.grid(row=4, column=0, sticky="ew", padx=8, pady=(2, 6))
+            _zpf.columnconfigure(0, weight=1)
+            _zx_papka = tk.StringVar(value=_bz.ish_papkasi(_zx_cfg()))
+            ttk.Entry(_zpf, textvariable=_zx_papka, state="readonly").grid(row=0, column=0, sticky="ew")
+
+            def _zx_papka_tanla():
+                from tkinter import filedialog
+                d = filedialog.askdirectory(parent=dialog, title="Zaxira papkasi",
+                                            initialdir=_bz.papka())
+                if d:
+                    _bz.sozlama_saqla(papka=os.path.normpath(d))
+                    _zx_yangila()
+
+            def _zx_papka_och():
+                p = _zx_papka.get()
+                try:
+                    os.makedirs(p, exist_ok=True)
+                    os.startfile(p)
+                except Exception as e:
+                    messagebox.showwarning("Zaxira", f"Papka ochilmadi:\n{p}\n\n{e}", parent=dialog)
+
+            ttk.Button(_zpf, text="📂 Tanlash", command=_zx_papka_tanla).grid(row=0, column=1, padx=(6, 0))
+            ttk.Button(_zpf, text="Ochish", command=_zx_papka_och).grid(row=0, column=2, padx=(6, 0))
+
+            _ztf = ttk.Frame(tab_zx)
+            _ztf.grid(row=6, column=0, sticky="nsew", padx=8)
+            _ztf.columnconfigure(0, weight=1)
+            _ztf.rowconfigure(0, weight=1)
+            _zx_tv = ttk.Treeview(_ztf, columns=("sana", "hajm", "jadval", "izoh"),
+                                  show="headings", height=6)
+            for _c, _t, _w in (("sana", "Sana", 140), ("hajm", "Hajm", 70),
+                               ("jadval", "Jadval", 60), ("izoh", "Izoh", 300)):
+                _zx_tv.heading(_c, text=_t)
+                _zx_tv.column(_c, width=_w, anchor="w")
+            _zx_tv.grid(row=0, column=0, sticky="nsew")
+            _zsb = ttk.Scrollbar(_ztf, orient="vertical", command=_zx_tv.yview)
+            _zsb.grid(row=0, column=1, sticky="ns")
+            _zx_tv.configure(yscrollcommand=_zsb.set)
+
+            _zbf = ttk.Frame(tab_zx)
+            _zbf.grid(row=7, column=0, sticky="ew", padx=8, pady=(6, 8))
+            _zx_jarayon = tk.Label(_zbf, text="", fg="#1f6f43", anchor="w")
+            _zx_jarayon.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(8, 0))
+            _zx_band = {"v": False}
+
+            _ZX_SABAB = {"kassa": "💰 kassa yopilganda", "kun_oxiri": "kun oxiri",
+                         "kunlik": "kunlik", "qo'lda": "qo'lda", "import_oldi": "tiklashdan oldingi"}
+
+            def _zx_yangila():
+                try:
+                    if not dialog.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                c = _zx_cfg()
+                _zx_papka.set(_bz.ish_papkasi(c))
+                try:
+                    matn = _bz.holat_qatori(c)
+                except Exception as e:
+                    matn = f"Holat o'qilmadi: {e}"
+                if not _bz.asbob("mysqldump"):
+                    matn += "\n   ❌ mysqldump.exe topilmadi — dasturni yangi versiya bilan qayta o'rnating"
+                _zx_holat.config(text=matn)
+                _zx_tv.delete(*_zx_tv.get_children())
+                try:
+                    for e in _bz.royxat(_bz.ish_papkasi(c)):
+                        if not e.get("ochiladi", e.get("shu_kompyuter")):
+                            continue
+                        izoh = ("⚠ shubhali  " if e.get("shubhali") else "") + \
+                            _ZX_SABAB.get(e.get("sabab"), str(e.get("sabab") or ""))
+                        if e.get("masofaviy"):
+                            sv = e.get("server") or {}
+                            izoh += (f" · server {sv.get('kompyuter') or sv.get('host', '')}"
+                                     + ("" if e.get("qulf_qoshimcha") else " (faqat shu PC ochadi)"))
+                        _zx_tv.insert("", "end", values=(
+                            str(e.get("yaratildi", ""))[:16],
+                            f"{int(e.get('fayl_hajm', 0)) / 1048576:.1f} MB",
+                            e.get("jadvallar", ""), izoh))
+                except Exception as e:
+                    _zx_tv.insert("", "end", values=("", "", "", f"Ro'yxat o'qilmadi: {e}"))
+
+            def _zx_saqla(*_a):
+                soat = _zx_soat.get().strip()
+                import re as _re
+                m = _re.fullmatch(r"(\d{1,2})[:.](\d{2})", soat)
+                if soat and not (m and int(m.group(1)) < 24 and int(m.group(2)) < 60):
+                    messagebox.showwarning("Zaxira", "Soatni SS:DD ko'rinishida yozing, masalan 19:00.",
+                                           parent=dialog)
+                    _zx_soat.set(str(_bz.sozlama_oqi().get("kun_oxiri") or ""))
+                    return
+                soat = f"{int(m.group(1)):02d}:{m.group(2)}" if soat else ""
+                _zx_soat.set(soat)
+                yangi = {"kassada": bool(_zx_kassa.get()), "kun_oxiri": soat}
+                yangi["avto" if _zx_lokal else "masofaviy"] = bool(_zx_avto.get())
+                if not _zx_lokal and _zx_avto.get():
+                    yangi["avto"] = True
+                _bz.sozlama_saqla(**yangi)
+                _zx_yangila()
+
+            _zx_avto.trace_add("write", _zx_saqla)
+            _zx_kassa.trace_add("write", _zx_saqla)
+            _zx_soat_e.bind("<FocusOut>", _zx_saqla)
+            _zx_soat_e.bind("<Return>", _zx_saqla)
+
+            def _zx_hozir():
+                if _zx_band["v"]:
+                    return
+                _zx_band["v"] = True
+                _zx_btn.config(state="disabled")
+                navbat = []
+
+                def _ish():
+                    try:
+                        r = _bz.eksport(sabab="qo'lda", cfg=_zx_cfg(),
+                                        jarayon=lambda t: navbat.append(("j", t)))
+                    except Exception as e:
+                        r = {"ok": False, "xabar": f"{type(e).__name__}: {e}"}
+                    navbat.append(("t", r))
+
+                def _kut():
+                    while navbat:
+                        tur, v = navbat.pop(0)
+                        try:
+                            if tur == "j":
+                                _zx_jarayon.config(text=v, fg="#1f6f43")
+                                continue
+                            _zx_band["v"] = False
+                            _zx_btn.config(state="normal")
+                            _zx_jarayon.config(text=("✅ " if v.get("ok") else "❌ ")
+                                               + v.get("xabar", "").split("\n")[0],
+                                               fg="#1f6f43" if v.get("ok") else "#c0392b")
+                            _zx_yangila()
+                            (messagebox.showinfo if v.get("ok") else messagebox.showerror)(
+                                "Zaxira", v.get("xabar", ""), parent=dialog)
+                            return
+                        except tk.TclError:
+                            return
+                    try:
+                        dialog.after(500, _kut)
+                    except tk.TclError:
+                        pass
+
+                threading.Thread(target=_ish, name="zaxira_qolda", daemon=False).start()
+                dialog.after(500, _kut)
+
+            _zx_btn = ttk.Button(_zbf, text="💾 Hozir zaxiralash", command=_zx_hozir)
+            _zx_btn.pack(side=tk.LEFT)
+            ttk.Button(_zbf, text="↻", width=3, command=_zx_yangila).pack(side=tk.LEFT, padx=(6, 0))
+            _zx_yangila()
 
         # ───────────────────────── LITSENZIYA ───────────────────────────
         tab_lic = ttk.Frame(nb)
