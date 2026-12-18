@@ -215,6 +215,7 @@ TEST_GROUPS = ['GEM', 'BIO', 'IFA', 'URINE', 'TEST', 'COAG']
 import bio_blanka as _bb
 import yosh_matni as _ym   # chaqaloq yoshi kun/oy bilan + bilirubin chaqaloq normasi
 import norma_jadval as _nj  # yosh/jins jadvali normasi: tanlash va blanka ko'rinishi (2026-12-18)
+import pepsinogen_talqin as _pt  # pepsinogen xulosasi («ehtimoli», tashxis emas)
 import maxsus_jadval as _mj   # maxsus jadvallar (Nechiporenko, Spermogramma ...) nom/norma sozlamasi
 import funksiya_paketlari as _pkt   # litsenziya paketi (Start/Standart/Pro) — modul yoqilganmi
 LIPID_PANEL_MEMBER_IDS = set(_bb.panel_azolari('lipid'))
@@ -1660,11 +1661,12 @@ def get_test_norma(test_name: str, jins: str = "", guruh: str = "", yosh: int = 
                         _matn_norma = "Har qanday qiymat norma hisoblanadi"
                     return {"norma": _matn_norma, "unit": result.get('birlik', ''), "type": "categorical"}
                 norma_text = result.get('norma', '-')
-                # Katta bemorga (18 yoshdan) bolalar/chaqaloq qatorlari kerak emas — oddiy
-                # kattalar normasi (egasi, 2026-12-18). Bola / yosh noma'lum — o'zgarmaydi.
+                # FAQAT BILIRUBIN: kattaga oddiy kattalar normasi, bolaga o'z qatori + kattalar.
+                # Qolgan hamma tahlilda (IgE, TTG, kalsiy ...) hamma qatorlar chiqadi (egasi, 2026-12-18).
                 try:
-                    _yosh_f = int(float(str(yosh).strip())) if yosh not in (None, '') else None
-                    norma_text = _nj.kattaga_filtr(norma_text, _yosh_f) or norma_text
+                    if _nj.bilirubinmi(db_name) and _nj.yoshli(norma_text):
+                        _yosh_f = int(float(str(yosh).strip())) if yosh not in (None, '') else None
+                        norma_text = _nj.korinish_matni(norma_text, jins, _yosh_f, None, True) or norma_text
                 except Exception:
                     pass
 
@@ -2339,6 +2341,22 @@ def create_urologik_table_in_doc(doc, result_json, order_info):
 # ─────────────────────────────────────────────────────────────────────────────
 #  QONDAN MAZOK (MORFOLOGIYA) — Word jadval generatsiyasi
 # ─────────────────────────────────────────────────────────────────────────────
+# Leykogramma qatorlari — nom/norma maxsus_jadval sozlamasidan moslanadi
+LEYKOGRAMMA_ROWS = [
+    ("Leykotsitlar (WBC)",           "wbc",        "4.0 \u2013 9.0",   "10\u2079/\u043b"),
+    ("Mielositlar",                   "mielot",     "\u2013",            "%"),
+    ("Metamielositlar",               "metamielot", "\u2013",            "%"),
+    ("Tayoqcha yadroli neytrofil",    "tayoqcha",   "1 \u2013 6",        "%"),
+    ("Segment yadroli neytrofil",     "segment",    "47 \u2013 72",      "%"),
+    ("Eozinofilllar",                 "eozinofil",  "0,5 \u2013 5",      "%"),
+    ("Bazofilllar",                   "bazofil",    "0 \u2013 1",        "%"),
+    ("Monotsitlar",                   "monotsit",   "3 \u2013 11",       "%"),
+    ("Limfotsitlar",                  "limfotsit",  "19 \u2013 37",      "%"),
+    ("Plazmatik hujayralar",          "plazmatsit", "\u2013",            "%"),
+]
+_mj.royxat('qondan_mazok', "Qondan mazok (leykogramma)", LEYKOGRAMMA_ROWS, norma_i=(2,))
+
+
 def create_qondan_mazok_table_in_doc(doc, result_json, order_info):
     """Qondan mazok (morfologiya) natijasini Word hujjatiga jadval sifatida qo'shish."""
     import json
@@ -2373,18 +2391,7 @@ def create_qondan_mazok_table_in_doc(doc, result_json, order_info):
     _add_table_header(table, ["Ko'rsatkich", "Natija", "Me'yor", "Birlik"],
                       [10.0, 3.5, 3.5, 2.0])
 
-    leuko_rows = [
-        ("Leykotsitlar (WBC)",           "wbc",        "4.0 \u2013 9.0",   "10\u2079/\u043b"),
-        ("Mielositlar",                   "mielot",     "\u2013",            "%"),
-        ("Metamielositlar",               "metamielot", "\u2013",            "%"),
-        ("Tayoqcha yadroli neytrofil",    "tayoqcha",   "1 \u2013 6",        "%"),
-        ("Segment yadroli neytrofil",     "segment",    "47 \u2013 72",      "%"),
-        ("Eozinofilllar",                 "eozinofil",  "0,5 \u2013 5",      "%"),
-        ("Bazofilllar",                   "bazofil",    "0 \u2013 1",        "%"),
-        ("Monotsitlar",                   "monotsit",   "3 \u2013 11",       "%"),
-        ("Limfotsitlar",                  "limfotsit",  "19 \u2013 37",      "%"),
-        ("Plazmatik hujayralar",          "plazmatsit", "\u2013",            "%"),
-    ]
+    leuko_rows = _mj.moslash('qondan_mazok', LEYKOGRAMMA_ROWS)
     for ko_rsatkich, kalit, meyor, birlik in leuko_rows:
         row = table.add_row()
         _cell_write(row.cells[0], ko_rsatkich, align=WD_ALIGN_PARAGRAPH.LEFT)
@@ -2619,7 +2626,7 @@ PEPSINOGEN_ROWS = [
     ("Pepsinogen II (PGII) IFA", "pg2",      "4-22",    "mkg/l"),
     ("PG I / PG II Nisbati",     "pg_ratio", "3-20",    ""),
 ]
-_mj.royxat('pepsinogen', "Pepsinogen", PEPSINOGEN_ROWS, norma_i=(2, 3), norma_nomlari=('Norma', 'Birlik'))
+_mj.royxat('pepsinogen', "Pepsinogen", PEPSINOGEN_ROWS, norma_i=(2, 3), norma_nomlari=('Norma', 'Birlik'), strelka_i=(2,))
 
 
 def create_pepsinogen_table_in_doc(doc, result_json, order_info):
@@ -2651,13 +2658,39 @@ def create_pepsinogen_table_in_doc(doc, result_json, order_info):
         _add_run_tnr(ph, hdr, 11, bold=True)
 
     rows_data = _mj.moslash('pepsinogen', PEPSINOGEN_ROWS)
+    normalar = {r[1]: r[2] for r in rows_data}
     for ko_rsatkich, kalit, norma, birlik in rows_data:
         row = table.add_row()
         _keep_row_together(row)
         _cell_write(row.cells[0], ko_rsatkich, align=WD_ALIGN_PARAGRAPH.LEFT)
-        _cell_write(row.cells[1], data.get(kalit, ''), bold=True)
+        # Normadan chetda — GTT dagidek rang va strelka
+        val = str(data.get(kalit, '') or '')
+        rang, strelka = {'yuqori': (RGBColor(0xFF, 0x00, 0x00), ' \u2191'),
+                         'past': (RGBColor(0x00, 0x00, 0xFF), ' \u2193')}.get(
+            _pt.holat(kalit, val, normalar), (None, ''))
+        p1 = row.cells[1].paragraphs[0]
+        p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _set_para_spacing(p1, 0, 0, line_spacing=1)
+        _add_run_tnr(p1, val + strelka, 11, bold=True, color_rgb=rang)
         _cell_write(row.cells[2], norma)
         _cell_write(row.cells[3], birlik)
+
+    # Taxminiy xulosa (GTT kabi) — tashxis emas (egasi, 2026-12-18)
+    xulosalar = _pt.xulosa(data.get('pg1'), data.get('pg2'), normalar)
+    for matn, rang in xulosalar:
+        xp = doc.add_paragraph()
+        xp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        _set_para_spacing(xp, 0, 0, line_spacing=1.0)
+        _add_run_tnr(xp, matn, 11, bold=True, color_rgb=RGBColor.from_string(_pt.RANG_HEX[rang]))
+    if xulosalar:
+        # Xulosa jadvaldan ajralib keyingi sahifaga tushib qolmasin
+        for p in [heading] + [p for r in table.rows for c in r.cells for p in c.paragraphs] + \
+                doc.paragraphs[-len(xulosalar):]:
+            p.paragraph_format.keep_with_next = True
+        ip = doc.add_paragraph()
+        ip.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        _set_para_spacing(ip, 0, 0, line_spacing=1.0)
+        _add_run_tnr(ip, _pt.IZOH, 9, color_rgb=RGBColor(0x55, 0x55, 0x55))
     doc.add_paragraph()
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2669,7 +2702,7 @@ GTT_ROWS_STD = [
     ("bir_soat",    "Glyukoza 1 soat o\u2018tgach",       "\u22649,4",        "mmol/L"),
     ("ikki_soat",   "Glyukoza 2 soat o\u2018tgach",       "\u22647,8",        "mmol/L"),
 ]
-_mj.royxat('gtt', "GTT", GTT_ROWS_STD, nom_i=1, kalit_i=0, norma_i=(2, 3), norma_nomlari=('Norma', 'Birlik'))
+_mj.royxat('gtt', "GTT", GTT_ROWS_STD, nom_i=1, kalit_i=0, norma_i=(2, 3), norma_nomlari=('Norma', 'Birlik'), strelka_i=(2,))
 
 
 def create_gtt_table_in_doc(doc, result_json, order_info):
@@ -2680,11 +2713,8 @@ def create_gtt_table_in_doc(doc, result_json, order_info):
         data = {}
 
     GTT_ROWS = _mj.moslash('gtt', GTT_ROWS_STD)
-    GTT_NORMA_MINMAX = {
-        "natoshchak": (3.2, 6.1),
-        "bir_soat":   (None, 9.4),
-        "ikki_soat":  (None, 7.8),
-    }
+    # ↑/↓ — jadvalda ko'rinib turgan normaning o'zidan (norma o'zgartirilsa, strelka ham)
+    GTT_NORMA_MINMAX = {r[0]: _pt.chegara(r[2]) for r in GTT_ROWS}
 
     # Sarlavha
     heading = doc.add_paragraph()
@@ -3164,7 +3194,8 @@ def _add_multiline_norma(para, norma_text: str, size_pt: float = 11, bold_hints:
         _add_run_tnr(para, '-', size_pt)
         return
     # ';' va '\n' va "vergul + bo'shliq + har qanday belgi (harf yoki raqam)" bo'yicha ajratish.
-    parts = re.split(r'[;\n]|,\s+(?=\S)', str(norma_text))
+    # « | » — panel normalarida jins/bosqich ajratkichi («Erkak: 62-115 | Ayol: 53-97»).
+    parts = re.split(r'[;\n]|\s\|\s|,\s+(?=\S)', str(norma_text))
     parts = [p.strip() for p in parts if p and p.strip()]
     if not parts:
         _add_run_tnr(para, str(norma_text).strip(), size_pt)
@@ -3206,13 +3237,14 @@ def _bemor_norma_konteksti(order_info):
     return ((order_info or {}).get('jins') or '', yy, yk)
 
 
-def _panel_norma_yoz(para, norma_text, size_pt=11, bemor=None):
-    """Panel komponenti normasini blanka katagiga yozish (bemorga moslab)."""
+def _panel_norma_yoz(para, norma_text, size_pt=11, bemor=None, bilirubin=False):
+    """Panel komponenti normasini blanka katagiga yozish: hamma qatorlar, bemorga mosi qalin
+    (bilirubin=True — kattaga oddiy norma, bolaga o'z qatori + kattalar)."""
     jins, yy, yk = bemor or ('', None, None)
     qatorlar = None
     try:
         if norma_text and _nj.yoshli(norma_text):
-            qatorlar = _nj.korinish(norma_text, jins, yy, yk)
+            qatorlar = _nj.korinish(norma_text, jins, yy, yk, bilirubin)
     except Exception as e:
         print(f"[OGOHLANTIRISH] panel normasi bemorga moslanmadi: {e}")
     if not qatorlar:
@@ -5388,11 +5420,30 @@ def _sonlar(matn):
     return [float(x.replace(',', '.')) for x in re.findall(r'\d+(?:[.,]\d+)?', str(matn or ''))]
 
 
-def _shablon_normasini_qoy(rows, tahlil_id=None, nomi=None, kalit_i=1, norma_i=2, birlik_i=3):
+def _norma_farqli(a, b):
+    """Ikki norma matni mazmunan farqlimi (sonlar yoki < / > belgilari); yozilishi —
+    «13-15» va «13 – 15», «>» va «≥» — farq hisoblanmaydi."""
+    def _b(x):
+        return re.findall(r'[<>]', str(x or '').replace('≤', '<').replace('≥', '>'))
+    return _sonlar(a) != _sonlar(b) or _b(a) != _b(b)
+
+
+def _koag_yakka_kalit(nomi):
+    """Alohida buyurtma qilinadigan koagulogramma tahlili (ACHTV, Fibrinogen) → kaliti."""
+    tn = (nomi or '').lower()
+    if 'koagul' in tn:
+        return None
+    return 'achtv' if 'achtv' in tn else 'fibrinogen' if 'fibrinogen' in tn else None
+
+
+def _shablon_normasini_qoy(rows, tahlil_id=None, nomi=None, kalit_i=1, norma_i=2, birlik_i=3,
+                           har_doim=False):
     """Katalogdagi («Tahlil Qo'shish» → sub-normalar) result_template normalari blankaga.
     Ilgari koagulogramma/bilirubin normasi kodda qattiq yozilgan edi — katalogda
     o'zgartirilsa ham blankada eski chiqardi. Katalogdagi son koddagi bilan bir xil
-    bo'lsa — koddagi ko'rinish (masalan "13 – 15") saqlanadi; farq qilsa — katalogniki."""
+    bo'lsa — koddagi ko'rinish (masalan "13 – 15") saqlanadi; farq qilsa — katalogniki
+    (har_doim=True — katalogda norma bo'lsa, har doim katalogniki). Shabloni yo'q yakka
+    ACHTV / Fibrinogen uchun — tahlilning o'z normasi."""
     comps = {}
     try:
         conn = db_conn()
@@ -5412,6 +5463,14 @@ def _shablon_normasini_qoy(rows, tahlil_id=None, nomi=None, kalit_i=1, norma_i=2
                 for c in (json.loads(row['result_template']) or {}).get('components', []):
                     if c.get('key'):
                         comps[c['key']] = c
+            elif _koag_yakka_kalit(nomi):
+                cur = conn.cursor(dictionary=True)
+                cur.execute("SELECT norma, birlik FROM tahlillar_norma WHERE tahlil_id = %s OR tahlil_nomi = %s "
+                            "ORDER BY tahlil_id = %s DESC LIMIT 1", (tahlil_id, nomi, tahlil_id))
+                row = cur.fetchone()
+                cur.close()
+                if row:
+                    comps[_koag_yakka_kalit(nomi)] = {'norma': row.get('norma'), 'unit': row.get('birlik')}
     except Exception as e:
         print(f"[OGOHLANTIRISH] katalog sub-normasi o'qilmadi ({nomi}): {e}")
     if not comps:
@@ -5422,13 +5481,92 @@ def _shablon_normasini_qoy(rows, tahlil_id=None, nomi=None, kalit_i=1, norma_i=2
         c = comps.get(r[kalit_i])
         if c:
             n = (c.get('norma') or '').strip()
-            if n and _sonlar(n) != _sonlar(r[norma_i]):
+            if n and (har_doim or _norma_farqli(n, r[norma_i])):
                 r[norma_i] = n
             u = (c.get('unit') or '').strip()
             if u and birlik_i is not None and u.lower() != str(r[birlik_i]).lower():
                 r[birlik_i] = u
         out.append(tuple(r))
     return out
+
+
+# Panel komponentlarining standart qatorlari (katalogda norma yozilmagan bo'lsa)
+BILIRUBIN_ROWS = [
+    ("Umumiy Bilirubin",        "umumiy",     "3,4 – 20,5", "mkmol/l"),
+    ("Bog‘langan Bilirubin", "bog_langan", "0,86 – 5,3",  "mkmol/l"),
+    ("Erkin Bilirubin",         "erkin",      "1,7 – 17,1",  "mkmol/l"),
+]
+KOAGULOGRAMMA_ROWS = [
+    ("PT sekundalarda",          'pt_sek',     "13 – 15",     "sek"),
+    ("PT bo'yicha Kviku (%)",    'pt_kviku', "70,0 – 100,0", "%"),
+    ("MNO / INR",                'pt_mno',     "0,90 – 1,15", "INR"),
+    ("Trombin vaqti (TT)",       'tt',         "11 – 18",     "sek"),
+    ("ACHTV",                    'achtv',      "25 – 40",     "sek"),
+    ("Fibrinogen",               'fibrinogen', "2,0 – 4,0",   "g/l"),
+]
+LIPID_NORMA_STD = {           # kalit: (norma, birlik)
+    "tc":      ("Maqbul: < 5.2\nYuqori xavf: ≥ 6.2", "mmol/L"),
+    "hdl":     ("Erkak: ≥ 1.0\nAyol: ≥ 1.2\n(Yuqori — yaxshi!)", "mmol/L"),
+    "ldl":     ("Maqbul: < 3.4\nYuqori xavf: ≥ 4.1", "mmol/L"),
+    "tg":      ("Maqbul: 0.7 – 1.7\nYuqori: ≥ 2.3", "mmol/L"),
+    "vldl":    ("0.26 – 1.04", "mmol/L"),
+    "non_hdl": ("Maqbul: < 3.4\nYuqori xavf: ≥ 4.2", "mmol/L"),
+    "ka":      ("< 3.0 xavf past\n3.0–4.0 o'rtacha\n> 4.0 yuqori xavf", ""),
+    "tc_hdl":  ("< 5.0", ""),
+    "ldl_hdl": ("< 3.5", ""),
+    "tg_hdl":  ("< 1.5", ""),
+}
+BUYRAK_NORMA_STD = {          # GFR bosqichi natijaga qarab yoziladi — normasi o'zgartirilmaydi
+    "mochevina":      ("2.5 – 8.3", "mmol/L"),
+    "kreatinin":      ("Erkak: 62 – 115\nAyol: 53 – 97", "mkmol/L"),
+    "siydik_kislota": ("Erkak: 210 – 420\nAyol: 150 – 350", "mkmol/L"),
+    "albumin":        ("35 – 52", "g/L"),
+    "bun":            ("1.1 – 3.9", "mmol/L"),
+    "bun_cr":         ("10 – 20", "µmol/mmol"),
+    "umumiy_azot":    ("1.2 – 4.1", "mmol/L"),
+}
+
+
+def _panel_normalari(nomi, tahlil_id=None, jins='', yosh=None, blanka=True):
+    """{kalit: (norma, birlik)} — panel komponentlarining BLANKADA chiqadigan normasi.
+    Natija oynasi, asosiy jadval va norma oynasi shu yerdan oladi — uchalasi va blanka
+    bir xil norma ko'rsatadi (2026-12-18). Panel bo'lmasa — {}.
+    blanka=False — «🧾 Blanka ko'rinishi» sozlamasidagi normasiz (katalogniki)."""
+    tn = (nomi or '').lower()
+    if _is_bilirubin_test(nomi):
+        panel, rows = 'bilirubin', _shablon_normasini_qoy(BILIRUBIN_ROWS, tahlil_id, nomi)
+    elif _is_lipid_spektri_test(nomi):
+        panel, rows = 'lipid', _shablon_normasini_qoy(
+            [("", k, n, u) for k, (n, u) in LIPID_NORMA_STD.items()], tahlil_id, nomi, har_doim=True)
+    elif _is_buyrak_paneli_test(nomi):
+        panel, rows = 'buyrak', _shablon_normasini_qoy(
+            [("", k, n, u) for k, (n, u) in BUYRAK_NORMA_STD.items()], tahlil_id, nomi)
+    elif 'koagul' in tn or any(k in tn for k in _COAG_SUB_DETECT):
+        panel, rows = None, _shablon_normasini_qoy(KOAGULOGRAMMA_ROWS, tahlil_id, nomi)
+    else:
+        return {}
+    out = {r[1]: (r[2], r[3]) for r in rows}
+    if not panel:
+        return out
+    try:
+        if panel == 'buyrak':      # a'zo tahlil (Kreatinin ...) normasi — o'zining normasi
+            for tid, k in _bb.panel_azolari('buyrak').items():
+                ni = get_test_norma('', jins, 'BIO', yosh, tahlil_id=tid) or {}
+                if str(ni.get('norma') or '').strip() not in ('', '-'):
+                    out[k] = (ni['norma'], ni.get('unit') or out.get(k, ('', ''))[1])
+        if blanka:
+            for q in _bb.sozlama()["panellar"][panel]["qatorlar"]:
+                if q.get("norma") and q["kod"] in out:
+                    out[q["kod"]] = (q["norma"], q.get("birlik") or out[q["kod"]][1])
+    except Exception as e:
+        print(f"[OGOHLANTIRISH] panel normalari ({nomi}): {e}")
+    return out
+
+
+def _norma_bir_qator(norma):
+    """Ko'p qatorli normani oynada bitta qatorda ko'rsatish / kiritish uchun."""
+    qs = [x.strip() for x in str(norma or '').split("\n") if x.strip()]
+    return ("; " if _nj.yoshli(norma) else " | ").join(qs)
 
 
 def _get_revmoproba_component_normas(test_name: str) -> dict:
@@ -5580,24 +5718,19 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
     _add_run_tnr(heading, _bb.panel_sarlavha('bilirubin'), 14, bold=True,
                  color_rgb=_group_title_rgb())
 
-    BILI_ROWS = [
-        ("Umumiy Bilirubin",        "umumiy",     "3,4 \u2013 20,5", "mkmol/l"),
-        ("Bog\u2018langan Bilirubin", "bog_langan", "0,86 \u2013 5,3",  "mkmol/l"),
-        ("Erkin Bilirubin",         "erkin",      "1,7 \u2013 17,1",  "mkmol/l"),
-    ]
     _bili_tid = next((t.get('tahlil_id') for t in bili_tests if t.get('tahlil_id')), 55)
     # Katalogdagi sub-normalar (\u00abTahlil Qo'shish\u00bb), so'ng bio_blanka sozlamasi (ustun)
-    BILI_ROWS = _shablon_normasini_qoy(BILI_ROWS, _bili_tid,
+    BILI_ROWS = _shablon_normasini_qoy(BILIRUBIN_ROWS, _bili_tid,
                                        next((t.get('nomi') for t in bili_tests if t.get('nomi')), 'Bilirubin'))
     BILI_ROWS, _ = _bb.panel_qatorlari('bilirubin', BILI_ROWS, bili_result_data)
     # Norma — bemorning TAHLIL kunidagi yoshiga (chaqaloq: kunlarda; 2026-12-17).
-    # 2026-12-18 (egasi): bolaga hamma yosh qatorlari, mosi qalin; kattaga oddiy norma —
+    # 2026-12-18 (egasi): bolaga o'z qatori (qalin) + kattalar; kattaga oddiy norma —
     # _panel_norma_yoz / _panel_norma_min_max (to'liq norma beriladi, tanlov ichkarida).
     _bemor = _bemor_norma_konteksti(order_info)
     try:
         BILI_ROWS = [
             (r[0], r[1],
-             bilirubin_samarali_norma(r[2], r[1], _bemor[2]) if r[1] in ('umumiy', 'bog_langan') else r[2],
+             bilirubin_samarali_norma(r[2], r[1], _bemor[2]),
              r[3]) + tuple(r[4:])
             for r in BILI_ROWS]
     except Exception as _be:
@@ -5643,7 +5776,7 @@ def _create_bilirubin_section(doc, bili_tests: list, test_results: dict, order_i
         p2 = cells_r[_cN].paragraphs[0]
         p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p2, 0, 0, line_spacing=1)
-        _panel_norma_yoz(p2, norma, 11, _bemor)
+        _panel_norma_yoz(p2, norma, 11, _bemor, bilirubin=True)
         p3 = cells_r[_cU].paragraphs[0]
         p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_para_spacing(p3, 0, 0, line_spacing=1)
@@ -5752,28 +5885,6 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
                     except Exception:
                         lipid_data[_lipid_tahlil_keys[_l_tid]] = _val_m
 
-    # Normalarni DB dan olish
-    norma_map = {}
-    try:
-        conn = db_conn()
-        if conn:
-            cur = conn.cursor(dictionary=True)
-            cur.execute("SELECT result_template FROM tahlillar_norma WHERE tahlil_nomi = %s", ('LIPID SPEKTRI',))
-            row = cur.fetchone()
-            if row and row.get('result_template'):
-                tmpl = json.loads(row['result_template'])
-                for comp in tmpl.get('components', []):
-                    norma_map[comp['key']] = {
-                        'name': comp.get('name', ''),
-                        'norma': comp.get('norma', ''),
-                        'unit': comp.get('unit', ''),
-                        'readonly': comp.get('readonly', False)
-                    }
-            cur.close()
-            conn.close()
-    except Exception:
-        pass
-
     # Tahlil nomlarini DB dan tahlillar.id bo'yicha olish (a'zo ID lar — bio_blanka)
     _lipid_db_names = {}
     try:
@@ -5792,36 +5903,23 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
         pass
 
     LIPID_ROWS = [
-        (_lipid_db_names.get('tc', "TC — Umumiy xolesterin"),
-         "tc",      "Maqbul: < 5.2\nYuqori xavf: ≥ 6.2",       "mmol/L"),
-        (_lipid_db_names.get('hdl', "HDL — Yuqori zichlikli lipoprotein"),
-         "hdl",     "Erkak: ≥ 1.0\nAyol: ≥ 1.2\n(Yuqori — yaxshi!)", "mmol/L"),
-        (_lipid_db_names.get('ldl', "LDL — Past zichlikli lipoprotein"),
-         "ldl",     "Maqbul: < 3.4\nYuqori xavf: ≥ 4.1",        "mmol/L"),
-        (_lipid_db_names.get('tg', "TG — Trigliseridlar"),
-         "tg",      "Maqbul: 0.7 – 1.7\nYuqori: ≥ 2.3",         "mmol/L"),
-        ("VLDL-xolesterin (hisoblangan)",
-         "vldl",    "0.26 – 1.04",  "mmol/L"),
-        ("Non-HDL xolesterin (hisoblangan)",
-         "non_hdl", "Maqbul: < 3.4\nYuqori xavf: ≥ 4.2", "mmol/L"),
-        ("Aterogenlik koeffisienti (KA)\n(hisoblangan)",
-         "ka",
-         "< 3.0 xavf past\n3.0–4.0 o'rtacha\n> 4.0 yuqori xavf", ""),
-        ("TC/HDL nisbati (hisoblangan)",
-         "tc_hdl",  "< 5.0",        ""),
-        ("LDL/HDL nisbati (hisoblangan)",
-         "ldl_hdl", "< 3.5",        ""),
-        ("TG/HDL nisbati (hisoblangan)",
-         "tg_hdl",  "< 1.5",        ""),
+        (_lipid_db_names.get('tc', "TC — Umumiy xolesterin"), "tc"),
+        (_lipid_db_names.get('hdl', "HDL — Yuqori zichlikli lipoprotein"), "hdl"),
+        (_lipid_db_names.get('ldl', "LDL — Past zichlikli lipoprotein"), "ldl"),
+        (_lipid_db_names.get('tg', "TG — Trigliseridlar"), "tg"),
+        ("VLDL-xolesterin (hisoblangan)", "vldl"),
+        ("Non-HDL xolesterin (hisoblangan)", "non_hdl"),
+        ("Aterogenlik koeffisienti (KA)\n(hisoblangan)", "ka"),
+        ("TC/HDL nisbati (hisoblangan)", "tc_hdl"),
+        ("LDL/HDL nisbati (hisoblangan)", "ldl_hdl"),
+        ("TG/HDL nisbati (hisoblangan)", "tg_hdl"),
     ]
+    LIPID_ROWS = [r + LIPID_NORMA_STD[r[1]] for r in LIPID_ROWS]
 
-    # DB dan yangilangan normalarni ishlatish
-    for i, (name, key, norma, unit) in enumerate(LIPID_ROWS):
-        if key in norma_map:
-            db_norma = norma_map[key].get('norma', '')
-            db_unit = norma_map[key].get('unit', '')
-            if db_norma:
-                LIPID_ROWS[i] = (name, key, db_norma, db_unit or unit)
+    # Katalogdagi normalar (panelning o'z shabloni)
+    _lipid_panel = next((t for t in lipid_tests if _is_lipid_spektri_test(t.get('nomi', ''))), {})
+    LIPID_ROWS = _shablon_normasini_qoy(LIPID_ROWS, _lipid_panel.get('tahlil_id'),
+                                        _lipid_panel.get('nomi') or 'LIPID SPEKTRI', har_doim=True)
     # Nom/norma/birlik/tartib/ko'rinish — bio_blanka sozlamasi (bazadagidan ustun)
     LIPID_ROWS, _ = _bb.panel_qatorlari('lipid', LIPID_ROWS, lipid_data)
     _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
@@ -6030,28 +6128,29 @@ def _create_buyrak_paneli_section(doc, buyrak_tests: list, test_results: dict, o
 
     BUYRAK_ROWS = [
         (_buyrak_db_names.get('mochevina', "Mochevina (qon karbamid azoti)"),
-         "mochevina",     "2.5 – 8.3",   "mmol/L"),
+         "mochevina", *BUYRAK_NORMA_STD["mochevina"]),
         (_buyrak_db_names.get('kreatinin', "Kreatinin (mushak metabolizmi qoldiq mahsuloti)"),
-         "kreatinin",
-         "Erkak: 62 – 115\nAyol: 53 – 97",
-         "mkmol/L"),
+         "kreatinin", *BUYRAK_NORMA_STD["kreatinin"]),
         (_buyrak_db_names.get('siydik_kislota', "Siydik kislotasi (purin almashinuvi mahsuloti)"),
-         "siydik_kislota",
-         "Erkak: 210 – 420\nAyol: 150 – 350",
-         "mkmol/L"),
+         "siydik_kislota", *BUYRAK_NORMA_STD["siydik_kislota"]),
         (_buyrak_db_names.get('albumin', "Albumin (qon oqsili, buyrak filtri ko'rsatkichi)"),
-         "albumin",       "35 – 52",     "g/L"),
+         "albumin", *BUYRAK_NORMA_STD["albumin"]),
         ("Mochevina azoti (BUN)\n(hisoblangan)",
-         "bun",           "1.1 – 3.9",   "mmol/L"),
+         "bun", *BUYRAK_NORMA_STD["bun"]),
         ("Kreatinin / Mochevina nisbati\n(hisoblangan)",
-         "bun_cr",        "10 – 20",     "µmol/mmol"),
+         "bun_cr", *BUYRAK_NORMA_STD["bun_cr"]),
         ("Umumiy azot miqdori\n(hisoblangan)",
-         "umumiy_azot",   "1.2 – 4.1",   "mmol/L"),
+         "umumiy_azot", *BUYRAK_NORMA_STD["umumiy_azot"]),
         ("GFR — Klubochkaviy filtrlash tezligi\n(CKD-EPI formulasi, avtomatik hisoblangan)",
          "gfr",
          "≥ 90 — 1-bosqich: Normal\n60–89 — 2-bosqich: Yengil pasayish\n45–59 — 3a-bosqich: O'rtacha pasayish\n30–44 — 3b-bosqich: O'rtacha–og'ir\n15–29 — 4-bosqich: Og'ir\n< 15  — 5-bosqich: Buyrak yetishmovchiligi",
          "ml/min/1.73m²"),
     ]
+    # Panel oynasida o'zgartirilgan normalar (GFR — bosqichlar, o'zgarmaydi); a'zo
+    # tahlilning o'z normasi (_comp_norma_info) bundan ustun
+    _buyrak_panel = next((t for t in buyrak_tests if _is_buyrak_paneli_test(t.get('nomi', ''))), {})
+    BUYRAK_ROWS = _shablon_normasini_qoy(BUYRAK_ROWS[:-1], _buyrak_panel.get('tahlil_id'),
+                                         _buyrak_panel.get('nomi') or 'BUYRAK PANELI') + BUYRAK_ROWS[-1:]
     # Nom/norma/birlik/tartib/ko'rinish — bio_blanka sozlamasi. Sozlamada norma
     # yozilgan qatorda bazadagi (get_test_norma) norma ishlatilmaydi.
     BUYRAK_ROWS, _user_norma = _bb.panel_qatorlari('buyrak', BUYRAK_ROWS, buyrak_data)
@@ -6760,16 +6859,8 @@ def create_results_table(doc: Document, tests: list, group: str, order_info: dic
                             _set_para_spacing(hph, 0, 0, line_spacing=1)
                             _add_run_tnr(hph, test_name, 11, bold=True)
                             # Sub-qatorlar
-                            _koag_rows = [
-                                ("PT sekundalarda",          'pt_sek',     "13 – 15",     "sek"),
-                                ("PT bo'yicha Kviku (%)",    'pt_kviku',   "70,0 – 100,0", "%"),
-                                ("MNO / INR",               'pt_mno',     "0,90 – 1,15",  "INR"),
-                                ("Trombin vaqti (TT)", 'tt',         "11 – 18",     "sek"),
-                                ("ACHTV",                    'achtv',      "25 – 40",     "sek"),
-                                ("Fibrinogen",               'fibrinogen', "2,0 – 4,0",   "g/l"),
-                            ]
                             # Katalogdagi sub-normalar («Tahlil Qo'shish» → Koagulogramma)
-                            _koag_rows = _shablon_normasini_qoy(_koag_rows, test.get('tahlil_id'), test_name)
+                            _koag_rows = _shablon_normasini_qoy(KOAGULOGRAMMA_ROWS, test.get('tahlil_id'), test_name)
                             for sub_n, sub_k, sub_nr, sub_u in _koag_rows:
                                 sub_v = kd.get(sub_k)
                                 if sub_v is None:
@@ -6812,21 +6903,13 @@ def create_results_table(doc: Document, tests: list, group: str, order_info: dic
 
             # COAG JSON kengaytirish: protrombin va individual sub-testlar uchun
             # (_COAG_SUB_DETECT / _KOAG_KALITLAR — modul darajasida, oldingi natija uchun ham)
-            _KOAG_ROWS_DEF = [
-                ("PT sekundalarda",          'pt_sek',     "13 \u2013 15",     "sek"),
-                ("PT bo\u2019yicha Kviku (%)", 'pt_kviku', "70,0 \u2013 100,0", "%"),
-                ("MNO / INR",                'pt_mno',     "0,90 \u2013 1,15", "INR"),
-                ("Trombin vaqti (TT)", 'tt',         "11 \u2013 18",     "sek"),
-                ("ACHTV",                    'achtv',      "25 \u2013 40",     "sek"),
-                ("Fibrinogen",               'fibrinogen', "2,0 \u2013 4,0",   "g/l"),
-            ]
             pt_expanded = False
             if any(k in test_name_lower for k in _COAG_SUB_DETECT):
                 if raw_val and isinstance(raw_val, str) and raw_val.strip().startswith('{'):
                     try:
                         rd = json.loads(raw_val)
                         if isinstance(rd, dict):
-                            _KOAG_ROWS_DEF = _shablon_normasini_qoy(_KOAG_ROWS_DEF, test.get('tahlil_id'), test_name)
+                            _KOAG_ROWS_DEF = _shablon_normasini_qoy(KOAGULOGRAMMA_ROWS, test.get('tahlil_id'), test_name)
                             _sub_rows = [(n, rd.get(k), nr, u, k) for n, k, nr, u in _KOAG_ROWS_DEF if rd.get(k) is not None]
                             if _sub_rows:
                                 # Header qator
@@ -9303,7 +9386,7 @@ def generate_unified_blank(order_id):
                         _bili_norma = {
                             "umumiy":     ("3.4 \u2013 20.5", "mkmol/l"),
                             "bog_langan": ("0.86 \u2013 5.3",  "mkmol/l"),
-                            "erkin":      ("",                  "mkmol/l"),
+                            "erkin":      ("1.7 \u2013 17.1",  "mkmol/l"),
                         }
                         try:
                             _bn_conn = db_conn()
@@ -9329,7 +9412,7 @@ def generate_unified_blank(order_id):
 
                         # Umumiy uchun yoshga qarab norma tanlash
                         _um_norma_raw, _um_unit = _bili_norma["umumiy"]
-                        # To'liq norma — bolaga hamma qatorlar (mosi qalin), kattaga oddiy (2026-12-18)
+                        # To'liq norma — bolaga o'z qatori (qalin) + kattalar, kattaga oddiy (2026-12-18)
                         _bemor_bili = (jins, yosh_int, _age_days_bili)
                         _um_norma = bilirubin_samarali_norma(
                             _um_norma_raw, 'umumiy', _age_days_bili) or _um_norma_raw
@@ -9355,7 +9438,7 @@ def generate_unified_blank(order_id):
                         for _brow_name, _bkey, _bnorma, _bunit in [
                             ("Umumiy Bilirubin",          "umumiy",     _um_norma,    _um_unit),
                             ("Bog\u2018langan Bilirubin", "bog_langan", _bog_norma,   _bog_unit),
-                            ("Erkin Bilirubin",           "erkin",      "= Umumiy \u2212 Bog\u2018langan", _bili_norma["erkin"][1]),
+                            ("Erkin Bilirubin",           "erkin",      _bili_norma["erkin"][0], _bili_norma["erkin"][1]),
                         ]:
                             row = tbl_b.add_row()
                             _keep_row_together(row)
@@ -9367,7 +9450,7 @@ def generate_unified_blank(order_id):
                             p1 = cr[1].paragraphs[0]; p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
                             _set_para_spacing(p1, 0, 0, line_spacing=1); _add_run_tnr(p1, _bval, 11, bold=True)
                             p2 = cr[2].paragraphs[0]; p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(p2, 0, 0, line_spacing=1); _panel_norma_yoz(p2, _bnorma, 11, _bemor_bili)
+                            _set_para_spacing(p2, 0, 0, line_spacing=1); _panel_norma_yoz(p2, _bnorma, 11, _bemor_bili, bilirubin=True)
                             p3 = cr[3].paragraphs[0]; p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
                             _set_para_spacing(p3, 0, 0, line_spacing=1); _add_run_tnr(p3, _bunit, 11)
                         doc.add_paragraph()
@@ -9601,6 +9684,7 @@ class TahlilKiritishOynasi:
         # Sub-norma vars (Bilirubin, Revmoproba, Koagulogramma uchun)
         self.sub_norma_vars = {}
         self.sub_norma_widgets = []
+        self._joriy_shablon = None      # bazadagi result_template (saqlashda yo'qolmasin)
 
         # Database jadvalini yaratish (agar yo'q bo'lsa)
         self.create_table_if_not_exists()
@@ -9648,6 +9732,8 @@ class TahlilKiritishOynasi:
             b = self.birlik_var.get().strip()
             j = self.response_options_var.get().strip()
             matn = f"Hozirgi norma: {n}" + (f"   ({b})" if b else "")
+            if self.sub_norma_vars and not self.norma_var.get().strip():
+                matn = "Normalar pastdagi ramkada — har ko'rsatkichniki alohida."
             if j:
                 matn += f"\nJavob variantlari: {j}"
             if not self.current_tahlil_id:
@@ -9965,7 +10051,7 @@ class TahlilKiritishOynasi:
         _norma_izoh.grid(row=3, column=1, sticky=tk.EW)
         ttk.Label(_norma_izoh, text="Masalan: 3.2-6.1  ·  Erkak: 44-115, Ayol: 44-97  ·  "
                                     "<12 yosh: 0-10, >12 yosh: 2-25  ·  1-trimestr: 36-240",
-                 font=("Arial", 8), foreground="gray", wraplength=440,
+                 font=("Arial", 8), foreground="gray", wraplength=330,
                  justify=tk.LEFT).grid(row=0, column=0, sticky=tk.W)
         # Yoshga/jinsga qarab normani jadvalda kiritish (2026-12-18) — matn yozuvini bilish shart emas
         ttk.Button(_norma_izoh, text="📋 Yosh/jins jadvali",
@@ -10417,7 +10503,8 @@ class TahlilKiritishOynasi:
             self._blanka_sozlama_ustunligi(tahlil_nomi)
 
             if getattr(self, "_tahrir_nomi", None):
-                _xabar("Saqlandi", f"«{tahlil_nomi}» normasi saqlandi:\n{norma_final or '—'}")
+                _xabar("Saqlandi", f"«{tahlil_nomi}» normasi saqlandi"
+                       + (f":\n{norma_final}" if norma_final else ""))
                 self._yop_va_xabar()
                 return
             _xabar("Muvaffaqiyat", f"[OK] Tahlil {action}!")
@@ -10603,17 +10690,14 @@ class TahlilKiritishOynasi:
                         result.get('olchash_min'), result.get('olchash_max')))
                 # Sub-norma varlarini result_template'dan yuklash
                 rt_str = result.get('result_template', '') or ''
-                if rt_str:
-                    try:
-                        import json as _j
-                        rt_data = _j.loads(rt_str)
-                        # Avval panelni qurib olish, keyin to'ldirish
-                        self.root.after(20, self.update_sub_norma_panel)
-                        self.root.after(40, lambda d=rt_data: self._load_sub_norma_from_template(d))
-                    except Exception:
-                        pass
+                try:
+                    self._joriy_shablon = json.loads(rt_str) if rt_str else None
+                except Exception:
+                    self._joriy_shablon = None
+                self.root.after(20, self.update_sub_norma_panel)
             else:
                 self.current_tahlil_id = None
+                self._joriy_shablon = None
 
         except Exception as e:
             if 'conn' in locals():
@@ -10625,6 +10709,7 @@ class TahlilKiritishOynasi:
     def tozalash(self):
         """Formani tozalash"""
         self.current_tahlil_id = None
+        self._joriy_shablon = None
         self.guruh_var.set("")
         self.tahlil_nomi_var.set("")
         self.norma_var.set("")
@@ -10712,8 +10797,12 @@ class TahlilKiritishOynasi:
                 ("hdl",     "HDL — Yuqori zichlikli lipoprotein",         "mmol/l"),
                 ("ldl",     "LDL — Past zichlikli lipoprotein",           "mmol/l"),
                 ("tg",      "Trigliseridlar (TG)",                        "mmol/l"),
-                ("vldl",    "VLDL-xolesterin (avtomatik)",                "mmol/l"),
-                ("ka",      "Aterogenlik koeffisienti KA (avtomatik)",    ""),
+                ("vldl",    "VLDL-xolesterin (hisoblanadi)",              "mmol/l"),
+                ("non_hdl", "Non-HDL xolesterin (hisoblanadi)",           "mmol/l"),
+                ("ka",      "Aterogenlik koeffisienti KA (hisoblanadi)",  ""),
+                ("tc_hdl",  "TC/HDL nisbati (hisoblanadi)",               ""),
+                ("ldl_hdl", "LDL/HDL nisbati (hisoblanadi)",              ""),
+                ("tg_hdl",  "TG/HDL nisbati (hisoblanadi)",               ""),
             ])
             self.sub_norma_frame.grid()
 
@@ -10724,13 +10813,67 @@ class TahlilKiritishOynasi:
                 ("kreatinin",       "Kreatinin",                          "mkmol/l"),
                 ("siydik_kislota",  "Siydik kislotasi",                   "mkmol/l"),
                 ("albumin",         "Albumin",                            "g/l"),
-                ("bun",             "Mochevina (avtomatik)",               "mmol/l"),
-                ("gfr",             "GFR — Filtrlash tezligi (avtomatik)","ml/min"),
+                ("bun",             "Mochevina azoti, BUN (hisoblanadi)",  "mmol/l"),
+                ("bun_cr",          "Kreatinin / Mochevina (hisoblanadi)", ""),
+                ("umumiy_azot",     "Umumiy azot (hisoblanadi)",           "mmol/l"),
+            ], azo=self._buyrak_azolari())
+            self.sub_norma_frame.grid()
+
+        elif any(k in tn for k in ['protrombin', 'prothrombin', 'pt/mno']):
+            self.sub_norma_frame.config(text="PROTROMBIN — Sub-testlar Normasi")
+            self._build_sub_norma_fields([
+                ("pt_sek",     "PT sekundalarda",           "sek"),
+                ("pt_kviku",   "PT bo'yicha Kviku",         "%"),
+                ("pt_mno",     "MNO/INR",                   "INR"),
             ])
             self.sub_norma_frame.grid()
 
         else:
             self.sub_norma_frame.grid_remove()
+        self._sub_norma_toldir()
+
+    def _katalog_id(self):
+        nom = self.tahlil_nomi_var.get().strip()
+        return next((t.get('id') for t in self.tahlillar_list
+                     if (t.get('nomi') or '').strip() == nom), None)
+
+    def _sub_norma_toldir(self):
+        """Maydonlarga hozirgi norma: bazadagi shablon → bo'sh bo'lsa standart (blankada
+        chiqib turgani). Buyrak a'zolari (Kreatinin ...) — o'z tahlilining normasi."""
+        if not self.sub_norma_vars:
+            return
+        self._load_sub_norma_from_template(self._joriy_shablon or {})
+        std = _panel_normalari(self.tahlil_nomi_var.get().strip(), self._katalog_id(), blanka=False)
+        for k, var in self.sub_norma_vars.items():
+            if k in std and (not var.get().strip() or k in getattr(self, "_azo_kalitlar", ())):
+                n = re.sub(r'(\d),(\d)', r'\1.\2', std[k][0])
+                n = re.sub(r'(\d)\s*[–—-]\s*(\d)', r'\1-\2', n)
+                var.set(_norma_bir_qator(n))
+
+    def _buyrak_azolari(self):
+        """{kalit: norma qatoridagi nom} — Buyrak panelining yakka tahlillari (o'z normasi bor).
+        Blankada panelda ham o'sha yakka norma chiqadi — shuning uchun o'sha o'zgartiriladi."""
+        out = {}
+        try:
+            azo = _bb.panel_azolari('buyrak')
+            conn = db_conn()
+            if conn and azo:
+                cur = conn.cursor(dictionary=True)
+                cur.execute("SELECT tahlil_id, tahlil_nomi FROM tahlillar_norma WHERE tahlil_id IN (%s) "
+                            "AND norma IS NOT NULL AND TRIM(norma) NOT IN ('', '-')"
+                            % ",".join("%s" for _ in azo), tuple(azo))
+                for r in cur.fetchall():
+                    out[azo[r['tahlil_id']]] = r['tahlil_nomi']
+                cur.close()
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] buyrak paneli a'zolari o'qilmadi: {e}")
+        return out
+
+    def _azo_norma_och(self, nomi):
+        """Buyrak paneli a'zosi (Kreatinin ...) normasi — o'z norma oynasida."""
+        win = tk.Toplevel(self.root)
+        win.transient(self.root)
+        TahlilKiritishOynasi(win, tahlil_nomi=nomi, on_saved=self._sub_norma_toldir)
 
     def _build_bilirubin_norma_fields(self):
         """Bilirubin uchun maxsus sub-norma maydoni — yoshga qarab norma va Erkin=auto"""
@@ -10800,19 +10943,23 @@ class TahlilKiritishOynasi:
         self.sub_norma_widgets.append(ulbl_bog)
         self._jadval_tugma(2, var_bog, "Bog'langan bilirubin", "mkmol/l")
 
-        # --- Erkin bilirubin (avtomatik) ---
-        var_erk = tk.StringVar(value="")
+        # --- Erkin bilirubin (natijasi hisoblanadi, normasi — laboratoriyaniki) ---
+        var_erk = tk.StringVar()
         self.sub_norma_vars["erkin"] = var_erk
         lbl_erk = ttk.Label(self.sub_norma_frame, text="Erkin bilirubin:", font=("Arial", 9))
         lbl_erk.grid(row=3, column=0, sticky=tk.W, padx=5, pady=2)
-        self.sub_norma_widgets.append(lbl_erk)
+        entry_erk = ttk.Entry(self.sub_norma_frame, textvariable=var_erk, width=18, font=("Arial", 10))
+        entry_erk.grid(row=3, column=1, sticky=tk.EW, padx=5, pady=2)
+        ulbl_erk = ttk.Label(self.sub_norma_frame, text="mkmol/l", font=("Arial", 9), foreground="gray")
+        ulbl_erk.grid(row=3, column=2, sticky=tk.W, padx=5, pady=2)
         auto_lbl = ttk.Label(
             self.sub_norma_frame,
-            text="= Umumiy − Bog'langan  (avtomatik hisoblanadi)",
-            font=("Arial", 9, "italic"), foreground="#2E75B6"
+            text="Erkin bilirubin natijasi avtomatik: Umumiy − Bog'langan",
+            font=("Arial", 8, "italic"), foreground="#2E75B6"
         )
-        auto_lbl.grid(row=3, column=1, columnspan=2, sticky=tk.W, padx=5, pady=2)
-        self.sub_norma_widgets.append(auto_lbl)
+        auto_lbl.grid(row=4, column=1, columnspan=2, sticky=tk.W, padx=5)
+        self.sub_norma_widgets += [lbl_erk, entry_erk, ulbl_erk, auto_lbl]
+        self._jadval_tugma(3, var_erk, "Erkin bilirubin", "mkmol/l")
 
     def _blanka_sozlama_ustunligi(self, tahlil_nomi):
         """Tizim Sozlamalari → «🧾 Blanka ko'rinishi» da shu panel komponentiga BOSHQA norma
@@ -10876,12 +11023,18 @@ class TahlilKiritishOynasi:
         self.sub_norma_widgets.append(b)
         return b
 
-    def _build_sub_norma_fields(self, components):
-        """Sub-norma maydonlarini yaratish: [(key, name, unit), ...]"""
+    def _build_sub_norma_fields(self, components, azo=None):
+        """Sub-norma maydonlarini yaratish: [(key, name, unit), ...]
+        azo — {key: tahlil nomi}: normasi o'z tahlilida turadigan komponentlar (maydon
+        faqat o'qish uchun, «✏» o'sha tahlilning norma oynasini ochadi)."""
+        azo = azo or {}
+        self._azo_kalitlar = set(azo)
         self.sub_norma_frame.columnconfigure(1, weight=1)
         # Yoshga/jinsga qarab norma — har qator oxirida «📋» (jadval oynasi), 2026-12-18
         _iz = ttk.Label(self.sub_norma_frame,
-                        text="Yoshga yoki jinsga qarab norma: qator oxiridagi «📋» tugmasi.",
+                        text="Yoshga yoki jinsga qarab norma: qator oxiridagi «📋» tugmasi." + (
+                            "\n«✏» — bu norma yakka tahlilning o'zida turadi: o'zgartirilsa, "
+                            "yakka buyurtmada ham, panelda ham chiqadi." if azo else ""),
                         font=("Arial", 7), foreground="gray")
         _iz.grid(row=len(components), column=0, columnspan=4, sticky=tk.W, padx=5)
         self.sub_norma_widgets.append(_iz)
@@ -10893,21 +11046,29 @@ class TahlilKiritishOynasi:
             lbl.grid(row=i, column=0, sticky=tk.W, padx=5, pady=2)
             self.sub_norma_widgets.append(lbl)
 
-            entry = ttk.Entry(self.sub_norma_frame, textvariable=var, width=18, font=("Arial", 10))
+            entry = ttk.Entry(self.sub_norma_frame, textvariable=var, width=18, font=("Arial", 10),
+                              state="readonly" if key in azo else "normal")
             entry.grid(row=i, column=1, sticky=tk.EW, padx=5, pady=2)
             self.sub_norma_widgets.append(entry)
 
             ulbl = ttk.Label(self.sub_norma_frame, text=unit, font=("Arial", 9), foreground="gray")
             ulbl.grid(row=i, column=2, sticky=tk.W, padx=5, pady=2)
             self.sub_norma_widgets.append(ulbl)
-            if "avtomatik" not in name.lower():   # hisoblanadigan qatorlar normasi saqlanmaydi
+            if key in azo:
+                b = ttk.Button(self.sub_norma_frame, text="✏", width=3,
+                               command=lambda n=azo[key]: self._azo_norma_och(n))
+                b.grid(row=i, column=3, sticky=tk.W, padx=(0, 5), pady=2)
+                self.sub_norma_widgets.append(b)
+            else:
                 self._jadval_tugma(i, var, name, unit)
 
     def get_sub_norma_result_template(self, test_name_lower):
         """Sub-norma varlaridan result_template JSON qaytarish"""
         import json as _j
         if not self.sub_norma_vars:
-            return None
+            # Bu tahlilga alohida panel yo'q (UZI protokoli, Gepatit A ...) — bazadagi
+            # shablon o'zgarishsiz qoladi (ilgari norma saqlanganda o'chib ketardi)
+            return _j.dumps(self._joriy_shablon, ensure_ascii=False) if self._joriy_shablon else None
 
         def _v(key):
             var = self.sub_norma_vars.get(key)
@@ -10920,9 +11081,9 @@ class TahlilKiritishOynasi:
                  "norma": _v("umumiy"),     "readonly": False},
                 {"name": "Bog'langan bilirubin", "key": "bog_langan", "unit": "mkmol/l",
                  "norma": _v("bog_langan"), "readonly": False},
-                # erkin — doim avtomatik hisoblanadi: Total - Direct
+                # erkin — natijasi doim avtomatik hisoblanadi: Total - Direct
                 {"name": "Erkin bilirubin",      "key": "erkin",      "unit": "mkmol/l",
-                 "norma": "",               "readonly": True,  "formula": "umumiy - bog_langan"},
+                 "norma": _v("erkin"),      "readonly": True,  "formula": "umumiy - bog_langan"},
             ]
             return _j.dumps({"type": "multi_component", "components": comps}, ensure_ascii=False)
 
@@ -10956,6 +11117,17 @@ class TahlilKiritishOynasi:
             ]
             return _j.dumps({"type": "multi_component", "components": comps}, ensure_ascii=False)
 
+        elif set(self.sub_norma_vars) == {"pt_sek", "pt_kviku", "pt_mno"}:
+            comps = [
+                {"name": "PT sekundalarda",       "key": "pt_sek",   "unit": "sek",
+                 "norma": _v("pt_sek"),   "readonly": False},
+                {"name": "PT bo'yicha Kviku (%)", "key": "pt_kviku", "unit": "%",
+                 "norma": _v("pt_kviku"), "readonly": False},
+                {"name": "MNO / INR",             "key": "pt_mno",   "unit": "INR",
+                 "norma": _v("pt_mno"),   "readonly": False},
+            ]
+            return _j.dumps({"type": "multi_component", "components": comps}, ensure_ascii=False)
+
         elif _is_lipid_spektri_test(test_name_lower):
             comps = [
                 {"name": "Umumiy xolesterin (TC)", "key": "tc",   "unit": "mmol/l",
@@ -10969,19 +11141,19 @@ class TahlilKiritishOynasi:
                 {"name": "Trigliseridlar (TG)",    "key": "tg",   "unit": "mmol/l",
                  "norma": _v("tg") or "0.7-1.7",    "readonly": False},
                 {"name": "VLDL-xolesterin (hisoblangan)", "key": "vldl", "unit": "mmol/l",
-                 "norma": "0.26-1.04",               "readonly": True, "formula": "tg / 2.2"},
+                 "norma": _v("vldl") or "0.26-1.04", "readonly": True, "formula": "tg / 2.2"},
                 {"name": "Non-HDL xolesterin (TC − HDL)", "key": "non_hdl", "unit": "mmol/l",
-                 "norma": "<3.4",                    "readonly": True, "formula": "tc - hdl"},
+                 "norma": _v("non_hdl") or "<3.4", "readonly": True, "formula": "tc - hdl"},
                 {"name": "Aterogenlik koeffisienti (KA) = (TC−HDL)÷HDL",
                  "key": "ka", "unit": "",
-                 "norma": "<3.0 yaxshi\n3-4 xavf\n>4 yuqori xavf",
+                 "norma": _v("ka") or "<3.0 yaxshi\n3-4 xavf\n>4 yuqori xavf",
                  "readonly": True, "formula": "(tc - hdl) / hdl"},
                 {"name": "TC/HDL nisbati",         "key": "tc_hdl", "unit": "",
-                 "norma": "<5.0",                   "readonly": True, "formula": "tc / hdl"},
+                 "norma": _v("tc_hdl") or "<5.0", "readonly": True, "formula": "tc / hdl"},
                 {"name": "LDL/HDL nisbati",        "key": "ldl_hdl", "unit": "",
-                 "norma": "<3.5",                   "readonly": True, "formula": "ldl / hdl"},
+                 "norma": _v("ldl_hdl") or "<3.5", "readonly": True, "formula": "ldl / hdl"},
                 {"name": "TG/HDL nisbati",         "key": "tg_hdl", "unit": "",
-                 "norma": "<1.5",                   "readonly": True, "formula": "tg / hdl"},
+                 "norma": _v("tg_hdl") or "<1.5", "readonly": True, "formula": "tg / hdl"},
             ]
             return _j.dumps({"type": "multi_component", "components": comps}, ensure_ascii=False)
 
@@ -10998,11 +11170,11 @@ class TahlilKiritishOynasi:
                 {"name": "Albumin (buyrak filtri ko'rsatkichi)", "key": "albumin", "unit": "g/l",
                  "norma": _v("albumin") or "35-52",       "readonly": False},
                 {"name": "Mochevina azoti (BUN, hisoblangan)", "key": "bun", "unit": "mmol/l",
-                 "norma": "1.1-3.9",                       "readonly": True, "formula": "mochevina * 28.02 / 60.06"},
+                 "norma": _v("bun") or "1.1-3.9", "readonly": True, "formula": "mochevina * 28.02 / 60.06"},
                 {"name": "Kreatinin/Mochevina nisbati (hisoblangan)", "key": "bun_cr", "unit": "µmol/mmol",
-                 "norma": "10-20",                         "readonly": True, "formula": "kreatinin / mochevina"},
+                 "norma": _v("bun_cr") or "10-20", "readonly": True, "formula": "kreatinin / mochevina"},
                 {"name": "Umumiy azot miqdori (hisoblangan)", "key": "umumiy_azot", "unit": "mmol/l",
-                 "norma": "1.2-4.1",                       "readonly": True, "formula": "umumiy_azot_calc"},
+                 "norma": _v("umumiy_azot") or "1.2-4.1", "readonly": True, "formula": "umumiy_azot_calc"},
                 {"name": "GFR — Klubochkaviy filtrlash tezligi (CKD-EPI)",
                  "key": "gfr", "unit": "ml/min/1.73m²",
                  "norma": "≥90 Normal | 60-89 Yengil | 45-59 O'rtacha | 30-44 Og'irroq | <30 Og'ir",
@@ -11018,7 +11190,7 @@ class TahlilKiritishOynasi:
             key = comp.get("key")
             norma = comp.get("norma", "")
             if key and key in self.sub_norma_vars:
-                self.sub_norma_vars[key].set(norma)
+                self.sub_norma_vars[key].set(_norma_bir_qator(norma))
     # ── Sub-norma panel metodlari tugadi ──────────────────────────────────
 
 
@@ -17229,21 +17401,6 @@ Sana: {_sana_fmt}"""
                 # Faqat bazadan — kod ichidagi TEST_NORMAS ishlatilmaydi
                 return {"norma": "-", "unit": "", "type": "text"}
 
-            def _panel_norma(_tid, _fallback):
-                """Buyrak paneli / Lipid spektri kabi guruh a'zosining haqiqiy
-                laboratoriya normasini (tahlillar_norma.tahlil_id orqali) oladi —
-                blankada ko'rsatiladigan norma bilan bir xil bo'lishi uchun.
-                DB'da topilmasa eski hardcode qilingan matn qaytariladi."""
-                try:
-                    _ni = get_test_norma('', jins, 'BIO', yosh_int, tahlil_id=_tid)
-                    _nt = (_ni or {}).get('norma', '')
-                    if _nt and _nt != '-':
-                        _unit = (_ni or {}).get('unit', '')
-                        return f"{_nt} {_unit}".strip()
-                except Exception:
-                    pass
-                return _fallback
-
             # Tahlillarni ko'rsatish
             has_siydik = False
             row_idx = 0
@@ -17319,6 +17476,13 @@ Sana: {_sana_fmt}"""
                             pass
                     return {}
 
+                def _pn_matn(_pn, _k):
+                    """Panel komponenti normasi (blankadagi) — jadval katagi uchun bitta qatorda."""
+                    _n, _u = _pn.get(_k) or ('-', '')
+                    if _nj.yoshli(_n):
+                        _n = _nj.tanla(_n, jins, yosh_int, _yosh_kun) or _n
+                    return f"{_norma_bir_qator(_n)} {_u}".strip()
+
                 def _insert_sub_row(display_name, tag_suffix, val, norma_t):
                     nonlocal row_idx
                     row_idx += 1
@@ -17351,34 +17515,11 @@ Sana: {_sana_fmt}"""
                 if is_bilirubin:
                     # 3 ta sub-qator: Umumiy, Bog'langan, Erkin
                     rd = _parse_json_result(test_id)
-                    _bili_norma = {
-                        "umumiy":     ("3.4 – 20.5", "mkmol/l"),
-                        "bog_langan": ("0.86 – 5.3",  "mkmol/l"),
-                    }
-                    try:
-                        _bn_conn = db_conn()
-                        if _bn_conn:
-                            _bn_cur = _bn_conn.cursor(dictionary=True)
-                            _bn_cur.execute(
-                                "SELECT result_template, birlik FROM tahlillar_norma WHERE tahlil_nomi LIKE %s LIMIT 1",
-                                ('%bilirubin%',))
-                            _bn_row = _bn_cur.fetchone()
-                            _bn_cur.close(); _bn_conn.close()
-                            if _bn_row and _bn_row.get('result_template'):
-                                _tmpl = json.loads(_bn_row['result_template'])
-                                for _comp in _tmpl.get('components', []):
-                                    _ck = _comp.get('key', '')
-                                    _cn = (_comp.get('norma') or '').strip()
-                                    _cu = (_comp.get('unit') or _bn_row.get('birlik') or 'mkmol/l').strip()
-                                    if _ck in _bili_norma and _cn:
-                                        _bili_norma[_ck] = (_cn, _cu)
-                    except Exception:
-                        pass
-                    _um_raw, _um_unit = _bili_norma["umumiy"]
-                    nt = f"{bilirubin_normasi_bemorga(_um_raw, 'umumiy', jins, yosh_int, _yosh_kun) or _um_raw} {_um_unit}".strip()
-                    _bog_raw, _bog_unit = _bili_norma["bog_langan"]
-                    _bog_nt = f"{bilirubin_normasi_bemorga(_bog_raw, 'bog_langan', jins, yosh_int, _yosh_kun) or _bog_raw} {_bog_unit}".strip()
-                    _erk_nt = f"= Umumiy − Bog‘langan {_um_unit}".strip()
+                    # Norma — blankadagi bilan bir manba (_panel_normalari), bemor yoshiga
+                    _pn = _panel_normalari(test_name, test.get('tahlil_id'), jins, yosh_int)
+                    nt, _bog_nt, _erk_nt = (
+                        f"{bilirubin_normasi_bemorga(_pn[_k][0], _k, jins, yosh_int, _yosh_kun)} {_pn[_k][1]}".strip()
+                        for _k in ("umumiy", "bog_langan", "erkin"))
                     row_idx += 1  # header qatori (birinchi sub-row shu bo'ladi)
                     row_idx -= 1  # undo – _insert_sub_row o'zi ko'taradi
                     _insert_sub_row("Umumiy bilirubin",    "umumiy",     str(rd.get('umumiy', '')),     nt)
@@ -17423,47 +17564,33 @@ Sana: {_sana_fmt}"""
                     rd = _parse_json_result(test_id)
                     norma_info = _get_norma_fast(test_name)
                     nt = norma_info.get("norma", "-")
-                    _kg_rows = [
-                        ("PT sekundalarda",            "pt_sek",     "13-15",     "sek"),
-                        ("PT bo\u2018yicha Kviku (%)", "pt_kviku",   "70-100",    "%"),
-                        ("MNO / INR",                  "pt_mno",     "0.9-1.15",  "INR"),
-                        ("Trombin vaqti (TT)",         "tt",         "10.3-30.0", "sek"),
-                        ("ACHTV",                      "achtv",      "25.4-36.9", "sek"),
-                        ("Fibrinogen",                 "fibrinogen", "2.0-4.0",   "g/l"),
-                    ]
-                    # Katalogdagi sub-normalar (blankadagi bilan bir xil); yoshga bog'liq bo'lsa - bemorga
-                    try:
-                        _kg_rows = _shablon_normasini_qoy(_kg_rows, test.get('tahlil_id'), test_name)
-                    except Exception:
-                        pass
-                    for _kn, _kk, _knr, _ku in _kg_rows:
-                        if _nj.yoshli(_knr):
-                            _knr = _nj.tanla(_knr, jins, yosh_int, _yosh_kun) or _knr
-                        _insert_sub_row(_kn, _kk, str(rd.get(_kk, '')), f"{_knr} {_ku}".strip())
+                    _pn = _panel_normalari(test_name, test.get('tahlil_id'))
+                    for _kn, _kk, _knr, _ku in KOAGULOGRAMMA_ROWS:
+                        _insert_sub_row(_kn, _kk, str(rd.get(_kk, '')), _pn_matn(_pn, _kk))
 
                 elif is_gtt:
                     # GTT: natoshchak, 1 soat, 2 soat sub-qatorlari
                     rd = _parse_json_result(test_id)
-                    _insert_sub_row("Natoshchak",            "natoshchak", str(rd.get('natoshchak', '')), "3.2-6.1")
-                    _insert_sub_row("1 soat o\u2018tgach",  "bir_soat",   str(rd.get('bir_soat', '')),   "\u22649.4")
-                    _insert_sub_row("2 soat o\u2018tgach",  "ikki_soat",  str(rd.get('ikki_soat', '')),  "\u22647.8")
+                    _gtt_n = _mj.normalar('gtt')
+                    _insert_sub_row("Natoshchak",            "natoshchak", str(rd.get('natoshchak', '')), _gtt_n["natoshchak"][0])
+                    _insert_sub_row("1 soat o\u2018tgach",  "bir_soat",   str(rd.get('bir_soat', '')),   _gtt_n["bir_soat"][0])
+                    _insert_sub_row("2 soat o\u2018tgach",  "ikki_soat",  str(rd.get('ikki_soat', '')),  _gtt_n["ikki_soat"][0])
 
                 elif is_lipid_spektri:
                     # LIPID SPEKTRI: 10 ta sub-qator (4 manual + 6 hisoblangan)
-                    # 4 ta manual komponentning normasi endi DB'dan (tahlillar_norma,
-                    # LIPID_PANEL_MEMBER_IDS orqali) olinadi — avval hardcode qilingan
-                    # matn blankadagi (asosiy) norma bilan mos kelmasdi.
+                    # Normalar — blankadagi bilan bir manba (_panel_normalari)
                     rd = _parse_json_result(test_id)
-                    _insert_sub_row("Umumiy xolesterin (TC)",                    "tc",      str(rd.get('tc', '')),      _panel_norma(43, "<5.2 mmol/l"))
-                    _insert_sub_row("HDL — Yuqori zichlikli lipoprotein",         "hdl",     str(rd.get('hdl', '')),     _panel_norma(124, "E:≥1.0 / A:≥1.2 mmol/l"))
-                    _insert_sub_row("LDL — Past zichlikli lipoprotein",           "ldl",     str(rd.get('ldl', '')),     _panel_norma(123, "<3.0 mmol/l"))
-                    _insert_sub_row("Trigliseridlar (TG)",                        "tg",      str(rd.get('tg', '')),      _panel_norma(44, "0.7-1.7 mmol/l"))
-                    _insert_sub_row("VLDL-xolesterin (hisoblangan)",              "vldl",    str(rd.get('vldl', '')),    "0.26-1.04 mmol/l")
-                    _insert_sub_row("Non-HDL xolesterin (TC−HDL)",               "non_hdl", str(rd.get('non_hdl', '')), "<3.8 mmol/l")
-                    _insert_sub_row("Aterogenlik koeffisienti (KA) — xavf darajasi", "ka",   str(rd.get('ka', '')),      "<3.0 yaxshi / 3-4 xavf / >4 yuqori")
-                    _insert_sub_row("TC/HDL nisbati",                             "tc_hdl",  str(rd.get('tc_hdl', '')),  "<5.0")
-                    _insert_sub_row("LDL/HDL nisbati",                            "ldl_hdl", str(rd.get('ldl_hdl', '')), "<3.5")
-                    _insert_sub_row("TG/HDL nisbati",                             "tg_hdl",  str(rd.get('tg_hdl', '')),  "<1.5")
+                    _pn = _panel_normalari(test_name, test.get('tahlil_id'), jins, yosh_int)
+                    _insert_sub_row("Umumiy xolesterin (TC)",                    "tc",      str(rd.get('tc', '')),      _pn_matn(_pn, "tc"))
+                    _insert_sub_row("HDL — Yuqori zichlikli lipoprotein",         "hdl",     str(rd.get('hdl', '')),     _pn_matn(_pn, "hdl"))
+                    _insert_sub_row("LDL — Past zichlikli lipoprotein",           "ldl",     str(rd.get('ldl', '')),     _pn_matn(_pn, "ldl"))
+                    _insert_sub_row("Trigliseridlar (TG)",                        "tg",      str(rd.get('tg', '')),      _pn_matn(_pn, "tg"))
+                    _insert_sub_row("VLDL-xolesterin (hisoblangan)",              "vldl",    str(rd.get('vldl', '')),    _pn_matn(_pn, "vldl"))
+                    _insert_sub_row("Non-HDL xolesterin (TC−HDL)",               "non_hdl", str(rd.get('non_hdl', '')), _pn_matn(_pn, "non_hdl"))
+                    _insert_sub_row("Aterogenlik koeffisienti (KA) — xavf darajasi", "ka",   str(rd.get('ka', '')),      _pn_matn(_pn, "ka"))
+                    _insert_sub_row("TC/HDL nisbati",                             "tc_hdl",  str(rd.get('tc_hdl', '')),  _pn_matn(_pn, "tc_hdl"))
+                    _insert_sub_row("LDL/HDL nisbati",                            "ldl_hdl", str(rd.get('ldl_hdl', '')), _pn_matn(_pn, "ldl_hdl"))
+                    _insert_sub_row("TG/HDL nisbati",                             "tg_hdl",  str(rd.get('tg_hdl', '')),  _pn_matn(_pn, "tg_hdl"))
 
                 elif is_buyrak_paneli:
                     # BUYRAK PANELI: 8 ta sub-qator (4 manual + 4 hisoblangan)
@@ -17493,17 +17620,15 @@ Sana: {_sana_fmt}"""
                                 rd['gfr'] = round(_gfr_tv, 1)
                     except Exception:
                         pass
-                    # 4 ta manual komponentning normasi DB'dan (tahlillar_norma,
-                    # BUYRAK_PANEL_MEMBER_IDS orqali) olinadi — avval hardcode
-                    # qilingan matn (masalan Kreatinin "E:62-115/A:53-97")
-                    # blankadagi haqiqiy normadan ("E:44-115/A:44-97") farq qilardi.
-                    _insert_sub_row("Mochevina",                               "mochevina",        str(rd.get('mochevina', '')),        _panel_norma(42, "2.5-8.3 mmol/l"))
-                    _insert_sub_row("Kreatinin",                               "kreatinin",        str(rd.get('kreatinin', '')),        _panel_norma(41, "E:62-115 / A:53-97 mkmol/l"))
-                    _insert_sub_row("Siydik kislotasi",                        "siydik_kislota",   str(rd.get('siydik_kislota', '')),   _panel_norma(50, "E:210-420 / A:150-350 mkmol/l"))
-                    _insert_sub_row("Albumin",                                 "albumin",          str(rd.get('albumin', '')),          _panel_norma(35, "35-52 g/l"))
-                    _insert_sub_row("Mochevina azoti (BUN, hisoblangan)",        "bun",              str(rd.get('bun', '')),              "1.1-3.9 mmol/l")
-                    _insert_sub_row("Mochevina/Kreatinin nisbati",              "bun_cr",           str(rd.get('bun_cr', '')),           "10-20")
-                    _insert_sub_row("Umumiy azot miqdori (hisoblangan)",        "umumiy_azot",      str(rd.get('umumiy_azot', '')),      "1.2-4.1 mmol/l")
+                    # Normalar — blankadagi bilan bir manba (_panel_normalari)
+                    _pn = _panel_normalari(test_name, test.get('tahlil_id'), jins, yosh_int)
+                    _insert_sub_row("Mochevina",                               "mochevina",        str(rd.get('mochevina', '')),        _pn_matn(_pn, "mochevina"))
+                    _insert_sub_row("Kreatinin",                               "kreatinin",        str(rd.get('kreatinin', '')),        _pn_matn(_pn, "kreatinin"))
+                    _insert_sub_row("Siydik kislotasi",                        "siydik_kislota",   str(rd.get('siydik_kislota', '')),   _pn_matn(_pn, "siydik_kislota"))
+                    _insert_sub_row("Albumin",                                 "albumin",          str(rd.get('albumin', '')),          _pn_matn(_pn, "albumin"))
+                    _insert_sub_row("Mochevina azoti (BUN, hisoblangan)",        "bun",              str(rd.get('bun', '')),              _pn_matn(_pn, "bun"))
+                    _insert_sub_row("Mochevina/Kreatinin nisbati",              "bun_cr",           str(rd.get('bun_cr', '')),           _pn_matn(_pn, "bun_cr"))
+                    _insert_sub_row("Umumiy azot miqdori (hisoblangan)",        "umumiy_azot",      str(rd.get('umumiy_azot', '')),      _pn_matn(_pn, "umumiy_azot"))
                     _insert_sub_row("GFR — Klubochkaviy filtrlash (CKD-EPI)",  "gfr",              str(rd.get('gfr', '')),              "≥90 normal | 60-89 yengil | <60 pasaygan")
 
                 elif is_qondan_mazok:
@@ -17946,17 +18071,83 @@ Sana: {_sana_fmt}"""
         except Exception:
             return ""
 
-    def open_norma_tahrir(self, tahlil_nomi):
-        """Bitta tahlilning norma oynasi (asosiy oynadan, o'ng tugma orqali)."""
-        try:
-            window = tk.Toplevel(self.root)
-            window.transient(self.root)
+    @staticmethod
+    def _maxsus_norma_jadvallari(tahlil_nomi):
+        """Natijasi alohida oynada kiritiladigan tahlil → blankasidagi norma jadval(lar)i
+        (maxsus_jadval). Tartib show_result_input_dialog bilan bir xil. () — bunday emas
+        yoki blankasida norma yo'q / doim «Manfiy (-)» (ginekologik, TORCH, Zimnitskiy)."""
+        t = (tahlil_nomi or '').lower()
+        if 'uzi' in t or 'узи' in t:
+            return ()
+        if any(k in t for k in ['brutsellez', 'heddelson', 'xeddelson', 'rayta', 'wright']):
+            return ('brusellez',)
+        if 'najas' in t:
+            return ('najas',)
+        if 'pepsinogen' in t:
+            return ('pepsinogen',)
+        if any(k in t for k in ['nechiporenko', 'nicheporenko']):
+            return ('nechiporenko',)
+        if _is_gtt_test(t):
+            return ('gtt',)
+        if 'spermogramma' in t:
+            return ('spermogramma',)
+        if any(k in t for k in ['urologik', 'mujskoy', 'erkaklar']):
+            return ('urologik',)
+        if 'qondan' in t and 'mazok' in t:
+            return ('qondan_mazok',)
+        return ()
 
-            def _saqlandi():
+    def _norma_tugma(self, ota, dialog, tahlil_nomi, yangila, **pack):
+        """Natija oynasidagi «✏ Normani o'zgartirish» tugmasi. yangila() — saqlangach
+        oynadagi normalar yangilanadi (yozib turilgan natijalar joyida qoladi)."""
+        b = tk.Button(ota, text="✏ Normani o'zgartirish", font=("Arial", 10), cursor="hand2",
+                      bg="#1F5FA8", fg="white", padx=8, pady=5,
+                      command=lambda: self.open_norma_tahrir(tahlil_nomi, dialog, yangila))
+        b.pack(**(pack or {"side": "right", "padx": 20}))
+        return b
+
+    @staticmethod
+    def _maxsus_normani_qoy(jadval, yorliqlar):
+        """Natija oynasidagi norma yorliqlariga hozirgi norma: {(kalit, ustun): Label}."""
+        nn = _mj.normalar(jadval)
+        for (k, j), lbl in yorliqlar.items():
+            lbl.config(text=nn[k][j])
+
+    def open_norma_tahrir(self, tahlil_nomi, ota=None, keyin=None):
+        """Bitta tahlilning norma oynasi: asosiy jadvaldan (o'ng tugma) yoki natija
+        oynasidagi «✏» tugmasidan (ota — o'sha oyna, keyin() — uni yangilash)."""
+        ota = ota or self.root
+
+        def _saqlandi():
+            try:
+                self.load_tests()   # Norma ustuni yangi norma bilan qayta chiziladi
+            except Exception as e:
+                print(f"[OGOHLANTIRISH] norma saqlangandan keyin yangilash: {e}")
+            if keyin:
                 try:
-                    self.load_tests()   # Norma ustuni yangi norma bilan qayta chiziladi
-                except Exception as e:
-                    print(f"[OGOHLANTIRISH] norma saqlangandan keyin yangilash: {e}")
+                    keyin()
+                except tk.TclError:
+                    pass            # natija oynasi yopib qo'yilgan
+
+        try:
+            _jadvallar = self._maxsus_norma_jadvallari(tahlil_nomi)
+            if _jadvallar:
+                _mj.norma_oyna(ota, _jadvallar, on_saved=_saqlandi)
+                return
+            window = tk.Toplevel(ota)
+            window.transient(ota)
+            if ota is not self.root:
+                # Natija oynasi «ushlab» turibdi — norma oynasi (va undan ochiladigan yosh
+                # jadvali) bosilishi uchun qo'yib yuboriladi, yopilgach qaytariladi
+                ota.grab_release()
+
+                def _qaytar(e):
+                    if e.widget is window:
+                        try:
+                            ota.grab_set()
+                        except tk.TclError:
+                            pass
+                window.bind("<Destroy>", _qaytar)
 
             TahlilKiritishOynasi(window, tahlil_nomi=tahlil_nomi, on_saved=_saqlandi)
         except Exception as e:
@@ -22797,6 +22988,7 @@ Sana: {_sana_fmt}"""
                      relief=tk.RIDGE, width=w, pady=3
                      ).grid(row=0, column=ci, sticky="nsew")
 
+        norma_lbl = {}
         leuko_cfg = [
             ("Leykotsitlar (WBC)",          "wbc",        "4.0 \u2013 9.0",   "10\u2079/\u043b",
              _cbc_val('WBC')),
@@ -22823,12 +23015,14 @@ Sana: {_sana_fmt}"""
             tk.Entry(tbl, textvariable=var, font=("Times New Roman", 10),
                      width=12, justify="center"
                      ).grid(row=ri, column=1, sticky="nsew", padx=2, pady=1)
-            tk.Label(tbl, text=meyor, font=("Times New Roman", 10), bg=bg,
-                     relief=tk.RIDGE, width=13, anchor="center"
-                     ).grid(row=ri, column=2, sticky="nsew")
+            norma_lbl[(key, 0)] = tk.Label(tbl, text=meyor, font=("Times New Roman", 10), bg=bg,
+                                           relief=tk.RIDGE, width=13, anchor="center", wraplength=95)
+            norma_lbl[(key, 0)].grid(row=ri, column=2, sticky="nsew")
             tk.Label(tbl, text=birlik, font=("Times New Roman", 10), bg=bg,
                      relief=tk.RIDGE, width=8, anchor="center"
                      ).grid(row=ri, column=3, sticky="nsew")
+
+        self._maxsus_normani_qoy('qondan_mazok', norma_lbl)     # blankadagi norma
 
         # ─── ERITROTSITLAR MORFOLOGIYASI ────────────────────────────────────
         tk.Label(rinner, text="Eritrotsitlar morfologiyasi",
@@ -22998,6 +23192,8 @@ Sana: {_sana_fmt}"""
                   command=lambda: [rcanv.unbind_all("<MouseWheel>"), dialog.destroy()],
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left", padx=5)
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('qondan_mazok', norma_lbl))
 
         dialog.bind('<Escape>',
                     lambda e: [rcanv.unbind_all("<MouseWheel>"), dialog.destroy()])
@@ -23415,6 +23611,7 @@ Sana: {_sana_fmt}"""
         }
 
         entry_vars = {}
+        norma_lbl = {}
         for row_idx, (ko_rsatkich, kalit, tur, norma) in enumerate(rows_config, start=1):
             tk.Label(table_frame, text=ko_rsatkich, font=("Arial", 9),
                      relief="groove", width=34, padx=3, pady=3,
@@ -23431,9 +23628,10 @@ Sana: {_sana_fmt}"""
                 widget = tk.OptionMenu(table_frame, var, *opts)
                 widget.config(font=("Arial", 9), width=13)
             widget.grid(row=row_idx, column=1, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=norma, font=("Arial", 9), fg="#555",
-                     relief="groove", width=16, anchor="center").grid(
-                row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+            norma_lbl[(kalit, 0)] = tk.Label(table_frame, text=norma, font=("Arial", 9), fg="#555",
+                                             relief="groove", width=16, anchor="center", wraplength=115)
+            norma_lbl[(kalit, 0)].grid(row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+        self._maxsus_normani_qoy('urologik', norma_lbl)     # blankadagi norma
 
         btn_frame = tk.Frame(dialog, pady=8)
         btn_frame.pack(fill="x")
@@ -23452,6 +23650,8 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('urologik', norma_lbl))
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -23497,6 +23697,7 @@ Sana: {_sana_fmt}"""
         opts_by_kalit  = {"xeddelson": xeddelson_opts, "rayta": rayta_opts}
         natija_vars = {}
         titr_vars = {}
+        norma_lbl = {}
 
         for row_idx, (ko_rsatkich, kalit, me_yor) in enumerate(rows_config, start=1):
             tk.Label(table_frame, text=ko_rsatkich, font=("Arial", 9),
@@ -23516,9 +23717,10 @@ Sana: {_sana_fmt}"""
             tk.Entry(table_frame, textvariable=t_var, font=("Arial", 10),
                      width=12, justify="center").grid(
                 row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=me_yor, font=("Arial", 9), fg="#555",
-                     relief="groove", width=14, anchor="center").grid(
-                row=row_idx, column=3, sticky="nsew", padx=1, pady=1)
+            norma_lbl[(kalit, 0)] = tk.Label(table_frame, text=me_yor, font=("Arial", 9), fg="#555",
+                                             relief="groove", width=14, anchor="center", wraplength=100)
+            norma_lbl[(kalit, 0)].grid(row=row_idx, column=3, sticky="nsew", padx=1, pady=1)
+        self._maxsus_normani_qoy('brusellez', norma_lbl)    # blankadagi norma
 
         btn_frame = tk.Frame(dialog, pady=10)
         btn_frame.pack(fill="x")
@@ -23540,6 +23742,8 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('brusellez', norma_lbl))
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -23601,7 +23805,7 @@ Sana: {_sana_fmt}"""
 
         # Sarlavha qatori
         HCOL = "#d0d0d0"
-        for col, (text, w) in enumerate([("Ko'rsatgich", 28), ("Natija", 24), ("Norma", 12)]):
+        for col, (text, w) in enumerate([("Ko'rsatgich", 28), ("Natija", 24), ("Norma", 18)]):
             tk.Label(table_frame, text=text, font=("Arial", 9, "bold"),
                      relief="groove", width=w, pady=5, bg=HCOL, anchor="center").grid(
                 row=0, column=col, sticky="nsew", padx=1, pady=1)
@@ -23647,8 +23851,10 @@ Sana: {_sana_fmt}"""
         ]
 
         entry_vars  = {}
+        norma_lbl   = {}
         opt_widgets = {}   # kalit → OptionMenu widget (rang uchun)
 
+        _bl_normalar = _mj.normalar('najas')
         for row_idx, row_cfg in enumerate(rows_config, start=1):
             ko_rsatkich, kalit, tur, opts_list, norma = row_cfg
             tk.Label(table_frame, text=ko_rsatkich, font=("Arial", 9),
@@ -23667,9 +23873,12 @@ Sana: {_sana_fmt}"""
                 widget.config(font=("Arial", 9), width=20)
                 opt_widgets[kalit] = widget
             widget.grid(row=row_idx, column=1, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=norma or "", font=("Arial", 9), fg="#555",
-                     relief="groove", width=12, anchor="center").grid(
-                row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+            _nl = tk.Label(table_frame, text=norma or "", font=("Arial", 9), fg="#555",
+                           relief="groove", width=18, anchor="center", wraplength=130)
+            _nl.grid(row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+            if kalit in _bl_normalar:       # mikroskopiya qatorlarida blankada norma yo'q
+                norma_lbl[(kalit, 0)] = _nl
+        self._maxsus_normani_qoy('najas', norma_lbl)        # blankadagi norma
 
         # ── Sodda xayvonlar (Protozoa) — maxsus widget ───────────────────
         protozoa_row = len(rows_config) + 1
@@ -23747,6 +23956,8 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('najas', norma_lbl))
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -23774,7 +23985,7 @@ Sana: {_sana_fmt}"""
 
         dialog = tk.Toplevel(self.root)
         dialog.title("Pepsinogen — Natija Kiritish")
-        dialog.geometry("520x260")
+        dialog.geometry("560x390")
         dialog.transient(self.root)
         dialog.grab_set()
         dialog.focus_set()
@@ -23790,11 +24001,11 @@ Sana: {_sana_fmt}"""
                      relief="groove", width=w, pady=5, bg="#d0d0d0", anchor="center").grid(
                 row=0, column=col, sticky="nsew", padx=1, pady=1)
 
-        rows_config = [
-            ("Pepsinogen 1",          "pg1",      "30-130 mkg/l"),
-            ("Pepsinogen 2",          "pg2",      "4-22 mkg/l"),
-            ("PG I / PG II Nisbati",  "pg_ratio", "3-20"),
-        ]
+        # Norma — blankadagi bilan bir xil («Maxsus jadvallar» sozlamasi)
+        normalar = {}
+        norma_lbl = {}
+        rows_config = [("Pepsinogen 1", "pg1"), ("Pepsinogen 2", "pg2"),
+                       ("PG I / PG II Nisbati", "pg_ratio")]
 
         entry_vars = {}
         pg_ratio_var = tk.StringVar(value=old_result.get('pg_ratio', ''))
@@ -23812,7 +24023,7 @@ Sana: {_sana_fmt}"""
             except (ValueError, KeyError):
                 pg_ratio_var.set('')
 
-        for row_idx, (ko_rsatkich, kalit, me_yor) in enumerate(rows_config, start=1):
+        for row_idx, (ko_rsatkich, kalit) in enumerate(rows_config, start=1):
             tk.Label(table_frame, text=ko_rsatkich, font=("Arial", 9),
                      relief="groove", width=28, pady=6, anchor="w", padx=5).grid(
                 row=row_idx, column=0, sticky="nsew", padx=1, pady=1)
@@ -23831,13 +24042,39 @@ Sana: {_sana_fmt}"""
                 tk.Entry(table_frame, textvariable=var, font=("Arial", 10),
                          width=16, justify="center").grid(
                     row=row_idx, column=1, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=me_yor, font=("Arial", 9), fg="#555",
-                     relief="groove", width=16, anchor="center").grid(
-                row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+            norma_lbl[kalit] = tk.Label(table_frame, font=("Arial", 9), fg="#555",
+                                        relief="groove", width=16, anchor="center", wraplength=115)
+            norma_lbl[kalit].grid(row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
 
         # Mavjud qiymatlar bo'lsa nisbatni qayta hisoblash
         if old_result.get('pg1') and old_result.get('pg2'):
             _calc_ratio()
+
+        # Taxminiy xulosa — yozilayotganda yangilanadi (blankada ham shu matn chiqadi)
+        xulosa_label = tk.Label(dialog, font=("Arial", 10, "bold"), wraplength=530,
+                                justify="left", anchor="w")
+        xulosa_label.pack(fill="x", padx=12, pady=(4, 0))
+        izoh_label = tk.Label(dialog, font=("Arial", 8), fg="#555", wraplength=530,
+                              justify="left", anchor="w")
+        izoh_label.pack(fill="x", padx=12)
+
+        def _update_xulosa(*_a):
+            xs = _pt.xulosa(entry_vars['pg1'].get(), entry_vars['pg2'].get(), normalar)
+            xulosa_label.config(text="\n".join(m for m, _r in xs),
+                                fg="#" + _pt.RANG_HEX[xs[0][1]] if xs else "#555")
+            izoh_label.config(text=_pt.IZOH if xs else
+                              "Xulosa PG 1 va PG 2 ikkalasi kiritilgach chiqadi.")
+
+        for _k in ('pg1', 'pg2'):
+            entry_vars[_k].trace_add('write', _update_xulosa)
+
+        def _normani_qoy():
+            for k, (n, birlik) in _mj.normalar('pepsinogen').items():
+                normalar[k] = n
+                norma_lbl[k].config(text=f"{n} {birlik}".strip())
+            _update_xulosa()
+
+        _normani_qoy()
 
         btn_frame = tk.Frame(dialog, pady=8)
         btn_frame.pack(fill="x")
@@ -23862,6 +24099,7 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name, _normani_qoy)
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -23906,6 +24144,7 @@ Sana: {_sana_fmt}"""
         ]
 
         entry_vars = {}
+        norma_lbl = {}
         for row_idx, (ko_rsatkich, kalit, norma_a, norma_e) in enumerate(rows_config, start=1):
             tk.Label(table_frame, text=str(row_idx), font=("Arial", 9),
                      relief="groove", width=4, anchor="center").grid(
@@ -23918,12 +24157,11 @@ Sana: {_sana_fmt}"""
             tk.Entry(table_frame, textvariable=var, font=("Arial", 10),
                      width=14, justify="center").grid(
                 row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=norma_a, font=("Arial", 9), fg="#555",
-                     relief="groove", width=14, anchor="center").grid(
-                row=row_idx, column=3, sticky="nsew", padx=1, pady=1)
-            tk.Label(table_frame, text=norma_e, font=("Arial", 9), fg="#555",
-                     relief="groove", width=14, anchor="center").grid(
-                row=row_idx, column=4, sticky="nsew", padx=1, pady=1)
+            for _j, _n in enumerate((norma_a, norma_e)):
+                norma_lbl[(kalit, _j)] = tk.Label(table_frame, text=_n, font=("Arial", 9), fg="#555",
+                                                  relief="groove", width=14, anchor="center", wraplength=100)
+                norma_lbl[(kalit, _j)].grid(row=row_idx, column=3 + _j, sticky="nsew", padx=1, pady=1)
+        self._maxsus_normani_qoy('nechiporenko', norma_lbl)     # blankadagi norma
 
         btn_frame = tk.Frame(dialog, pady=8)
         btn_frame.pack(fill="x")
@@ -23942,6 +24180,8 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('nechiporenko', norma_lbl))
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -24134,16 +24374,19 @@ Sana: {_sana_fmt}"""
         # Ma'lumotlar qatorlari
         GTT_ROWS = [
             ("natoshchak", "Glyukoza \u2014 natoshchak\n(och qoringa)",
-             "#e8f5e9", "3,2\u20136,1",  3.2,  6.1),
+             "#e8f5e9"),
             ("bir_soat",   "Glyukoza \u2014 1 soat\no\u2018tgach",
-             "#fff9c4", "\u22649,4",      None, 9.4),
+             "#fff9c4"),
             ("ikki_soat",  "Glyukoza \u2014 2 soat\no\u2018tgach",
-             "#fce4ec", "\u22647,8",      None, 7.8),
+             "#fce4ec"),
         ]
         entry_vars = {}
         status_labels = {}
+        norma_lbl = {}
+        fonlar = {r[0]: r[2] for r in GTT_ROWS}
+        chegaralar = {}        # kalit: (quyi, yuqori) — norma matnidan
 
-        for row_idx, (key, label, bg, norma_txt, mn, mx) in enumerate(GTT_ROWS, start=1):
+        for row_idx, (key, label, bg) in enumerate(GTT_ROWS, start=1):
             # #
             tk.Label(table_frame, text=str(row_idx), font=("Arial", 9),
                      relief="groove", width=3, anchor="center", bg=bg).grid(
@@ -24160,9 +24403,9 @@ Sana: {_sana_fmt}"""
                            width=10, justify="center", bg=bg)
             ent.grid(row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
             # Norma
-            tk.Label(table_frame, text=norma_txt, font=("Arial", 10),
-                     relief="groove", width=10, anchor="center", bg=bg).grid(
-                row=row_idx, column=3, sticky="nsew", padx=1, pady=1)
+            norma_lbl[(key, 0)] = tk.Label(table_frame, font=("Arial", 10), relief="groove",
+                                           width=10, anchor="center", bg=bg, wraplength=85)
+            norma_lbl[(key, 0)].grid(row=row_idx, column=3, sticky="nsew", padx=1, pady=1)
             # Holat (avtomatik)
             st_lbl = tk.Label(table_frame, text="", font=("Arial", 9, "bold"),
                               relief="groove", width=10, anchor="center", bg=bg)
@@ -24180,6 +24423,11 @@ Sana: {_sana_fmt}"""
         xulosa_label.pack(fill="x")
 
         # ── Avtomatik xulosa hisoblash ──
+        def _oraliq(key):
+            lo, hi = chegaralar[key]
+            return (f"{lo:g}\u2013{hi:g}" if lo is not None and hi is not None
+                    else f"\u2264{hi:g}" if hi is not None else f"\u2265{lo:g}" if lo is not None else "")
+
         def _update_xulosa(*args):
             vals = {}
             for key, var in entry_vars.items():
@@ -24190,11 +24438,10 @@ Sana: {_sana_fmt}"""
                     pass
 
             # Holat labellarini yangilash
-            for key, (_, _, _, _, mn, mx) in zip(
-                    ['natoshchak', 'bir_soat', 'ikki_soat'], GTT_ROWS):
-                sl = status_labels[key]
+            for key, sl in status_labels.items():
+                mn, mx = chegaralar[key]
                 if key not in vals:
-                    sl.config(text="", bg=GTT_ROWS[['natoshchak', 'bir_soat', 'ikki_soat'].index(key)][3 - 1])
+                    sl.config(text="", bg=fonlar[key])
                     continue
                 v = vals[key]
                 if mx is not None and v > mx:
@@ -24205,7 +24452,7 @@ Sana: {_sana_fmt}"""
                               bg="#bbdefb")
                 else:
                     sl.config(text="N \u2014 Norma", fg="green",
-                              bg=GTT_ROWS[['natoshchak', 'bir_soat', 'ikki_soat'].index(key)][3 - 1])
+                              bg=fonlar[key])
 
             # Xulosa
             natosh = vals.get('natoshchak')
@@ -24219,35 +24466,43 @@ Sana: {_sana_fmt}"""
             parts = []
             diag = ""
 
+            # Norma chegaralari — yozilgan normadan; qandli diabet chegaralari
+            # (natoshchak 7.0, 2 soat 11.1) tashxis mezoni — norma bilan o'zgarmaydi
+            n_lo, n_hi = chegaralar['natoshchak']
+            b_hi = chegaralar['bir_soat'][1]
+            i_hi = chegaralar['ikki_soat'][1]
+
             # 1. Natoshchak baholash
             if natosh is not None:
                 if natosh >= 7.0:
                     parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 QANDLI DIABET (>7.0)")
                     diag = "diabet"
-                elif natosh >= 6.1:
-                    parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 Natoshchak glikemiya buzilgan (6.1\u20137.0)")
+                elif n_hi is not None and natosh >= n_hi:
+                    parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 Natoshchak glikemiya buzilgan ({n_hi:g}\u20137.0)")
                     diag = "ngb"
+                elif n_lo is not None and natosh < n_lo:
+                    parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 normadan past ({_oraliq('natoshchak')})")
                 else:
-                    parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 norma (3.2\u20136.1)")
+                    parts.append(f"Natoshchak glyukoza: {natosh} mmol/L \u2014 norma ({_oraliq('natoshchak')})")
 
             # 2. 1 soat baholash
             if bir is not None:
-                if bir > 9.4:
-                    parts.append(f"1 soat: {bir} mmol/L \u2014 yuqori (norma \u22649.4)")
+                if b_hi is not None and bir > b_hi:
+                    parts.append(f"1 soat: {bir} mmol/L \u2014 yuqori (norma {_oraliq('bir_soat')})")
                 else:
-                    parts.append(f"1 soat: {bir} mmol/L \u2014 norma (\u22649.4)")
+                    parts.append(f"1 soat: {bir} mmol/L \u2014 norma ({_oraliq('bir_soat')})")
 
             # 3. 2 soat baholash
             if ikki is not None:
                 if ikki >= 11.1:
                     parts.append(f"2 soat: {ikki} mmol/L \u2014 QANDLI DIABET (\u226511.1)")
                     diag = "diabet"
-                elif ikki > 7.8:
-                    parts.append(f"2 soat: {ikki} mmol/L \u2014 Tolerantlik buzilgan (7.8\u201311.1)")
+                elif i_hi is not None and ikki > i_hi:
+                    parts.append(f"2 soat: {ikki} mmol/L \u2014 Tolerantlik buzilgan ({i_hi:g}\u201311.1)")
                     if diag != "diabet":
                         diag = "ntb"
                 else:
-                    parts.append(f"2 soat: {ikki} mmol/L \u2014 norma (\u22647.8)")
+                    parts.append(f"2 soat: {ikki} mmol/L \u2014 norma ({_oraliq('ikki_soat')})")
 
             # Umumiy xulosa
             parts.append("")
@@ -24270,8 +24525,13 @@ Sana: {_sana_fmt}"""
         for var in entry_vars.values():
             var.trace_add('write', _update_xulosa)
 
-        # Dastlabki xulosa
-        _update_xulosa()
+        # Norma (blankadagi) + dastlabki xulosa
+        def _normani_qoy():
+            chegaralar.update({k: _pt.chegara(n[0]) for k, n in _mj.normalar('gtt').items()})
+            self._maxsus_normani_qoy('gtt', norma_lbl)
+            _update_xulosa()
+
+        _normani_qoy()
 
         # ── Tugmalar ──
         btn_frame = tk.Frame(dialog, pady=8)
@@ -24309,6 +24569,7 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor (Esc)", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=14, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name, _normani_qoy, side="right", padx=12)
 
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
@@ -24423,6 +24684,7 @@ Sana: {_sana_fmt}"""
         ]
 
         entry_vars   = {}
+        norma_lbl    = {}
         auto_entries = {}   # kalit -> Entry widget (readonly)
 
         for row_idx, row_cfg in enumerate(rows_config, start=1):
@@ -24459,10 +24721,11 @@ Sana: {_sana_fmt}"""
 
             # Me'yor ustuni
             me_kw = {"bg": AUTO_BG} if tur == "auto" else {}
-            tk.Label(table_frame, text=me_yor, font=("Arial", 9), fg="#555",
-                     relief="groove", width=16, anchor="center",
-                     **me_kw).grid(row=row_idx, column=2,
-                                   sticky="nsew", padx=1, pady=1)
+            norma_lbl[(kalit, 0)] = tk.Label(table_frame, text=me_yor, font=("Arial", 9), fg="#555",
+                                             relief="groove", width=16, anchor="center",
+                                             wraplength=115, **me_kw)
+            norma_lbl[(kalit, 0)].grid(row=row_idx, column=2, sticky="nsew", padx=1, pady=1)
+        self._maxsus_normani_qoy('spermogramma', norma_lbl)     # blankadagi norma
 
         # Izoh satri
         tk.Label(table_frame,
@@ -24613,6 +24876,8 @@ Sana: {_sana_fmt}"""
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
+        self._norma_tugma(btn_frame, dialog, test_name,
+                          lambda: self._maxsus_normani_qoy('spermogramma', norma_lbl))
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -24760,6 +25025,32 @@ Sana: {_sana_fmt}"""
 
     # ─────────────────────────────────────────────────────────────────────────
 
+    def _komponent_normalari(self, nomi, test_data, template):
+        """Natija oynasi uchun {kalit: norma matni} — blankadagi norma, shu bemorga mosi."""
+        shablon = self._result_template_bazadan(nomi) or {}
+        n = {c.get("key"): c.get("norma") or "" for c in template.get("components", [])}
+        n.update({c.get("key"): c["norma"] for c in shablon.get("components", [])
+                  if c.get("key") in n and c.get("norma")})
+        _cbd = self.current_bemor_data or {}
+        _yy = _yk = None
+        _jn = _cbd.get('jins', '') or ''
+        try:
+            _yy, _yk, _ = bemor_yosh_malumoti(_cbd)
+        except Exception as _ne:
+            print(f"[OGOHLANTIRISH] bemor yoshi aniqlanmadi: {_ne}")
+        n.update({k: v[0] for k, v in _panel_normalari(
+            nomi, (test_data or {}).get('tahlil_id'), _jn, _yy).items() if k in n})
+        for k, norma in n.items():
+            try:
+                if _is_bilirubin_test(nomi):
+                    norma = bilirubin_normasi_bemorga(norma, k, _jn, _yy, _yk)
+                elif norma and _ym.norma_yoshli(norma):
+                    norma = select_norma_by_patient(norma, _jn, _yy, age_days=_yk) or norma
+            except Exception as _ne:
+                print(f"[OGOHLANTIRISH] komponent normasi yoshga moslanmadi: {_ne}")
+            n[k] = _norma_bir_qator(norma)
+        return n
+
     def show_template_based_dialog(self, test_id, test_name, test_data, template):
         """Template asosida natija kiritish dialogi (bilirubin kabi bir nechta komponentli tahlillar uchun)"""
         _is_hav = _is_hav_combo_test(test_name)
@@ -24810,14 +25101,19 @@ Sana: {_sana_fmt}"""
                           font=("Arial", 10, "bold"),
                           foreground="#B71C1C" if (_yk_h is not None and _yk_h < 31) else "#1F4E79"
                           ).pack()
-            ttk.Label(main_container,
-                      text="Normani o'zgartirish: asosiy jadvalda «Norma» ustunida o'ng tugma",
-                      font=("Arial", 8), foreground="gray").pack(pady=(0, 14))
+            ttk.Frame(main_container, height=14).pack()
 
         # Komponentlar uchun maydonlar
         component_vars = {}
         component_entries = {}
-        
+        norma_lbl = {}
+        _norma_nomi = (test_data or {}).get('nomi') or test_name
+
+        def _normani_qoy():
+            for _k, _n in self._komponent_normalari(_norma_nomi, test_data, template).items():
+                if _k in norma_lbl:
+                    norma_lbl[_k].config(text=f"Norma: {_n}" if _n else "")
+
         if template.get("type") == "multi_component":
             components = template.get("components", [])
             
@@ -24858,21 +25154,10 @@ Sana: {_sana_fmt}"""
                 if comp_unit:
                     ttk.Label(entry_frame, text=comp_unit, font=("Arial", 10)).pack(side=tk.LEFT, padx=5)
 
-                # Norma ko'rsatish — shu bemorning yoshi/jinsiga mosi (chaqaloq: kunlik)
-                comp_norma = component.get("norma", "")
-                try:
-                    _cbd = self.current_bemor_data or {}
-                    _yy, _yk, _ = bemor_yosh_malumoti(_cbd)
-                    _jn = _cbd.get('jins', '') or ''
-                    if _is_bilirubin_test(test_name) and comp_key in ('umumiy', 'bog_langan'):
-                        comp_norma = bilirubin_normasi_bemorga(comp_norma, comp_key, _jn, _yy, _yk)
-                    elif comp_norma and _ym.norma_yoshli(comp_norma):
-                        comp_norma = select_norma_by_patient(comp_norma, _jn, _yy, age_days=_yk) or comp_norma
-                except Exception as _ne:
-                    print(f"[OGOHLANTIRISH] komponent normasi yoshga moslanmadi: {_ne}")
-                if comp_norma:
-                    ttk.Label(comp_frame, text=f"Norma: {comp_norma}",
-                              font=("Arial", 8), foreground="gray").pack(anchor=tk.W, padx=5)
+                # Norma — blankadagi, shu bemorning yoshi/jinsiga mosi (matni _normani_qoy da)
+                norma_lbl[comp_key] = ttk.Label(comp_frame, font=("Arial", 8), foreground="gray",
+                                                wraplength=500, justify=tk.LEFT)
+                norma_lbl[comp_key].pack(anchor=tk.W, padx=5)
                 
                 # Eski natijani yuklash
                 old_result = self.test_results.get(test_id, "")
@@ -24885,6 +25170,8 @@ Sana: {_sana_fmt}"""
                         # Agar JSON emas bo'lsa, oddiy matn sifatida
                         pass
         
+        _normani_qoy()
+
         # Hisoblash funksiyasi
         _calc_busy = [False]
         def calculate_values():
@@ -25171,7 +25458,9 @@ Sana: {_sana_fmt}"""
         
         ttk.Button(btn_frame, text="[SAQLASH] Saqlash", command=save_and_close, width=20).pack(side=tk.LEFT, padx=10)
         ttk.Button(btn_frame, text="[XATO] Bekor qilish", command=dialog.destroy, width=20).pack(side=tk.LEFT, padx=10)
-        
+        if not _is_hav:          # Gepatit A — doim «Manfiy (-)»
+            self._norma_tugma(btn_frame, dialog, _norma_nomi, _normani_qoy, side=tk.LEFT, padx=10)
+
         dialog.focus_set()
     
     def open_template_dialog(self, test_id, test_name, test_data, template_path, template_name):

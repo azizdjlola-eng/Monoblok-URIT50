@@ -14,11 +14,11 @@ Laboratoriyaga bunday yozuvni tushuntirish qiyin edi. Bu modul:
 * ``tanla(...)``       — bemorga mos norma (↑/↓ strelka va Natija jadvali uchun);
 * ``korinish(...)``    — blankada qaysi qatorlar chiqadi va qaysi biri qalin.
 
-Blanka qoidasi (egasi, 2026-12-18):
-* BOLA (18 yoshgacha) — hamma qatorlar chiqadi, bemorga mosi QALIN;
-* KATTA (18 yoshdan) — bolalar/chaqaloq qatorlari CHIQMAYDI, oldingidek oddiy
-  kattalar normasi (bitta «Kattalar» qatori qolsa — faqat raqami);
-* yosh noma'lum — hamma qatorlar (eski holat).
+Blanka qoidasi (egasi, 2026-12-18, kech aniqlashtirgan):
+* HAMMA tahlillar — yoshidan qat'i nazar normaning hamma qatorlari chiqadi, bemorga mosi QALIN;
+* faqat BILIRUBIN: katta (18 yoshdan) — oddiy kattalar normasi («3.4-20.5»), chaqaloq
+  qatorlari chiqmaydi; bola — o'ziga mos qator (qalin) va kattalar qatori;
+* yosh noma'lum — hamma qatorlar.
 
 ``ochish_oyna(...)`` — tkinter jadval oynasi (tkinter faqat shu funksiyada yuklanadi,
 qolgan hammasi sof funksiya — sinovda bazasiz ishlaydi).
@@ -311,44 +311,42 @@ def bola_mi(yosh_yil=None, kun=None):
     return None
 
 
-def korinish(norma_text, jins="", yosh_yil=None, kun=None):
+def bilirubinmi(nom):
+    """Tahlil / komponent nomi bilirubinmi (blanka qoidasi faqat unda boshqacha)."""
+    n = str(nom or "").lower()
+    return "bilirubin" in n or "билирубин" in n
+
+
+def korinish(norma_text, jins="", yosh_yil=None, kun=None, bilirubin=False):
     """Blanka uchun: [(qator_matni, qalin)].
-    Bola — hamma qatorlar, mosi qalin; katta — bolalik qatorlari tushib qoladi
-    (bitta kattalar qatori qolsa — faqat raqami); yosh noma'lum — hammasi."""
+    Hamma tahlil — yoshidan qat'i nazar HAMMA qatorlar, bemorga mosi qalin.
+    bilirubin=True: katta — bolalik qatorlarisiz (bitta kattalar qatori qolsa faqat raqami);
+    bola — o'ziga mos qator (qalin) + kattalar qatori; yosh noma'lum yoki chaqaloqning
+    kunlari noma'lum — hamma qatorlar."""
     qs = qatorlar(norma_text)
     if not qs:
         return []
     bola = bola_mi(yosh_yil, kun)
-    if bola is False:
-        qs = [q for q in qs if not bolalik(q["kat"])] or qs
-        if len(qs) == 1 and qs[0]["kat"]["turi"] in ("kattalar", "oddiy") and not qs[0]["kat"]["jins"]:
-            return [(qs[0]["norma"], False)]
+    aniq = bola is not None or bool(bemor_jinsi(jins))
+    idx = set(_mos_indekslar(qs, jins, yosh_yil, kun)) if aniq else set()
+    if bilirubin and (bola is False or (bola and idx)):
+        qol = [i for i, q in enumerate(qs) if not bolalik(q["kat"]) or (bola and i in idx)]
+        if qol:
+            idx = {yangi for yangi, i in enumerate(qol) if i in idx}
+            qs = [qs[i] for i in qol]
     if len(qs) == 1:
+        k = qs[0]["kat"]
+        if k["turi"] in ("kattalar", "oddiy") and not k["jins"] and bola is not None:
+            return [(qs[0]["norma"], False)]
         return [(qs[0]["asl"], False)]
-    idx = set(_mos_indekslar(qs, jins, yosh_yil, kun)) if bola is not None or bemor_jinsi(jins) else set()
     # Kategoriyasiz qatorlar («<3.0 yaxshi», «3-4 xavf») — bosqichlar, bemorga «mos» emas
     idx = {i for i in idx if qs[i]["kat"]["turi"] != "oddiy"}
     return [(q["asl"], i in idx) for i, q in enumerate(qs)]
 
 
-def kattaga_filtr(norma_text, yosh_yil=None, kun=None):
-    """Oddiy (yakka) tahlil normasi uchun: bemor KATTA bo'lsa bolalar/chaqaloq qatorlari
-    olib tashlanadi (qolgan qatorlarning qalinligini eski mantiq hal qiladi).
-    Bitta «Kattalar: X» qolsa — «X». Bola / yosh noma'lum / kategoriyasiz — o'zgarmaydi."""
-    if not norma_text or bola_mi(yosh_yil, kun) is not False:
-        return norma_text
-    qs = qatorlar(norma_text)
-    qol = [q for q in qs if not bolalik(q["kat"])]
-    if not qol or len(qol) == len(qs):
-        return norma_text
-    if len(qol) == 1 and qol[0]["kat"]["turi"] in ("kattalar", "oddiy") and not qol[0]["kat"]["jins"]:
-        return qol[0]["norma"]
-    return "; ".join(q["asl"] for q in qol)
-
-
-def korinish_matni(norma_text, jins="", yosh_yil=None, kun=None):
+def korinish_matni(norma_text, jins="", yosh_yil=None, kun=None, bilirubin=False):
     """korinish() — bitta matn («; » bilan), Natija jadvali va oddiy blanka uchun."""
-    return "; ".join(s for s, _b in korinish(norma_text, jins, yosh_yil, kun))
+    return "; ".join(s for s, _b in korinish(norma_text, jins, yosh_yil, kun, bilirubin))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -475,6 +473,7 @@ def ochish_oyna(parent, norma_text, sarlavha="Norma", birlik="", namunalar=None)
     import tkinter as tk
     from tkinter import ttk, messagebox
 
+    bili = bilirubinmi(sarlavha)
     win = tk.Toplevel(parent)
     win.title(f"Yosh va jinsga qarab norma — {sarlavha}")
     win.transient(parent)
@@ -486,7 +485,8 @@ def ochish_oyna(parent, norma_text, sarlavha="Norma", birlik="", namunalar=None)
     ttk.Label(win, text=("Har qator — bitta yosh oralig'i. «Yoshdan» va «Yoshgacha» ikkalasi ham kiradi "
                          "(2–5 kun = 2, 3, 4, 5-kunlar). Bittasi bo'sh qolsa — chegarasiz.\n"
                          "«Kattalar» — qolgan hamma (yoshi hech bir qatorga tushmagan bemorlar). "
-                         "Blankada: bolaga hamma qatorlar, mosi qalin; kattaga faqat kattalar normasi."),
+                         + ("Blankada: kattaga oddiy kattalar normasi; bolaga o'z qatori (qalin) va kattalar normasi."
+                            if bili else "Blankada: hamma qatorlar chiqadi, bemorga mosi qalin.")),
               font=("Arial", 8), foreground="gray", justify=tk.LEFT, wraplength=640).pack(
         anchor=tk.W, padx=12)
 
@@ -610,7 +610,7 @@ def ochish_oyna(parent, norma_text, sarlavha="Norma", birlik="", namunalar=None)
         yil = n if b == "yosh" else int(kun // BIRLIK_KUN["yosh"])
         matn = matnga(_rows())
         t = tanla(matn, s_jins.get(), yil, kun)
-        kor = korinish(matn, s_jins.get(), yil, kun)
+        kor = korinish(matn, s_jins.get(), yil, kun, bili)
         qalin = [s for s, bb in kor if bb]
         if t:
             sinov_natija.set(f"{t}" + (f"   (blankada {len(kor)} qator, «{qalin[0]}» qalin)"

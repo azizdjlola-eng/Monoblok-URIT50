@@ -1882,7 +1882,7 @@
  {
   "guruh": "IFA",
   "tahlil_nomi": "Testesteron IFA ИФА",
-  "norma": "12-19 yosh Erkak: 1.0-38.0, 40-55 yosh Erkak: 6.9-21.0, >55 yosh Erkak: 5.9-18.1, <18 yosh Ayol: 0.2-2.5, >18 yosh Ayol: 0.0-4.6",
+  "norma": "12-19 yosh Erkak: 1.0-38.0, 20-39 yosh Erkak: 8.6-29.0, 40-55 yosh Erkak: 6.9-21.0, >55 yosh Erkak: 5.9-18.1, <18 yosh Ayol: 0.2-2.5, >18 yosh Ayol: 0.0-4.6",
   "birlik": "nmol/l",
   "type": "numeric",
   "min_val": 12.0,

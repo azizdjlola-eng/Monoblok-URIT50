@@ -535,6 +535,12 @@ def _norm(s):
     return s.lower()
 
 
+try:
+    from pepsinogen_talqin import RUSCHA as _PEPSINOGEN_RU   # pepsinogen xulosasi va izohi
+    TARJIMA.update(_PEPSINOGEN_RU)
+except ImportError:
+    pass
+
 _TARJIMA_N = {_norm(k): v for k, v in TARJIMA.items()}
 _PREFIKS_N = sorted(((_norm(k), v) for k, v in PREFIKS.items()),
                     key=lambda kv: -len(kv[0]))

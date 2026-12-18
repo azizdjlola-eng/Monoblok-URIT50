@@ -57,31 +57,46 @@ tekshir("yosh 0, kunlari noma'lum → tanlanmaydi", nj.tanla(B, "Erkak", 0, None
 tekshir("yosh 0, kunlari noma'lum, yil qatori bor", nj.tanla("<1 yosh: 1-2; Kattalar: 3-4", "Erkak", 0, None),
         "1-2")
 
-# ── Blanka ko'rinishi ───────────────────────────────────────────────────────
-tekshir("katta: faqat raqami", nj.korinish(B, "Erkak", 35, 12800), [("3.4-20.5", False)])
-tekshir("bola 3 kunlik: hammasi, mosi qalin", nj.korinish(B, "Erkak", 0, 3), [
-    ("0 kun: 24-149", False), ("1 kun: 58-197", False),
-    ("2-5 kun: 26-205", True), ("Kattalar: 3.4-20.5", False)])
-tekshir("bola 10 yosh: hammasi, kattalar qalin", [b for _s, b in nj.korinish(B, "Ayol", 10, None)],
-        [False, False, False, True])
-tekshir("yosh noma'lum: hammasi, qalinsiz", [b for _s, b in nj.korinish(B, "", None, None)],
-        [False, False, False, False])
-tekshir("17 yosh = bola", len(nj.korinish(B, "Erkak", 17, None)), 4)
-tekshir("18 yosh = katta", nj.korinish(B, "Erkak", 18, None), [("3.4-20.5", False)])
+# ── Blanka ko'rinishi: BILIRUBIN (kattaga oddiy, bolaga o'z qatori + kattalar) ─
+def bk(*a):
+    return nj.korinish(*a, True)
 
-# Revmoproba ASLO: bolalar va kattalar
+
+HAMMA = ["0 kun: 24-149", "1 kun: 58-197", "2-5 kun: 26-205", "Kattalar: 3.4-20.5"]
+tekshir("bili katta: faqat raqami", bk(B, "Erkak", 35, 12800), [("3.4-20.5", False)])
+tekshir("bili 3 kunlik: o'z qatori qalin + kattalar", bk(B, "Erkak", 0, 3),
+        [("2-5 kun: 26-205", True), ("Kattalar: 3.4-20.5", False)])
+tekshir("bili 10 yosh: oddiy kattalar normasi", bk(B, "Ayol", 10, None), [("3.4-20.5", False)])
+tekshir("bili yosh noma'lum: hammasi, qalinsiz", bk(B, "", None, None), [(x, False) for x in HAMMA])
+tekshir("bili yosh 0, kunlari noma'lum: hammasi, qalinsiz", bk(B, "Erkak", 0, None), [(x, False) for x in HAMMA])
+tekshir("bili 18 yosh = katta", bk(B, "Erkak", 18, None), [("3.4-20.5", False)])
+BL = "<14 yosh: 3-17; Kattalar: 3.4-20.5"
+tekshir("bili lab normasi, 10 yosh", bk(BL, "Erkak", 10, None),
+        [("<14 yosh: 3-17", True), ("Kattalar: 3.4-20.5", False)])
+tekshir("bili lab normasi, 35 yosh", bk(BL, "Erkak", 35, None), [("3.4-20.5", False)])
+tekshir("bilirubinmi", [nj.bilirubinmi(x) for x in ("Umumiy Bilirubin", "Билирубин общий", "IgE", None)],
+        [True, True, False, False])
+
+# ── Blanka ko'rinishi: QOLGAN HAMMA TAHLIL (yoshidan qat'i nazar hamma qatorlar) ─
 A = "<14 yosh: 0-150; Kattalar: 0-200"
 tekshir("ASLO 8 yosh", nj.tanla(A, "Erkak", 8, None), "0-150")
 tekshir("ASLO 8 yosh blanka", nj.korinish(A, "Erkak", 8, None),
         [("<14 yosh: 0-150", True), ("Kattalar: 0-200", False)])
-tekshir("ASLO 40 yosh blanka", nj.korinish(A, "Ayol", 40, None), [("0-200", False)])
+tekshir("ASLO 40 yosh blanka", nj.korinish(A, "Ayol", 40, None),
+        [("<14 yosh: 0-150", False), ("Kattalar: 0-200", True)])
+IGE = ("<1 yosh: 0.0-15.0, 1-6 yosh: 0.0-60.0, 6-10 yosh: 0.0-90.0, 10-16 yosh: 20.0-200.0, "
+       ">16 yosh: 20.0-100.0")
+for yosh_, kutilgan_ in ((0, 0), (4, 1), (8, 2), (14, 3), (16, 3), (17, 4), (35, 4), (70, 4)):
+    k_ = nj.korinish(IGE, "Ayol", yosh_, None)
+    tekshir(f"IgE {yosh_} yosh: 5 qator, mosi qalin", (len(k_), [i for i, (_s, q) in enumerate(k_) if q]),
+            (5, [kutilgan_]))
 
 # Jins + yosh
 K = "0-14 yosh: 27-62; Erkak: 62-115; Ayol: 53-97"
 tekshir("kreatinin erkak 40", nj.tanla(K, "Erkak", 40), "62-115")
 tekshir("kreatinin bola 5 (yosh jinsdan ustun)", nj.tanla(K, "Ayol", 5), "27-62")
 tekshir("kreatinin katta blanka", nj.korinish(K, "Ayol", 40),
-        [("Erkak: 62-115", False), ("Ayol: 53-97", True)])
+        [("0-14 yosh: 27-62", False), ("Erkak: 62-115", False), ("Ayol: 53-97", True)])
 J = "0-5 kun Erkak: 10-20; 0-5 kun Ayol: 12-22; Kattalar: 1-5"
 tekshir("kun+jins erkak", nj.tanla(J, "Erkak", 0, 3), "10-20")
 tekshir("kun+jins ayol", nj.tanla(J, "Ayol", 0, 3), "12-22")
@@ -102,15 +117,6 @@ tekshir("mos kategoriya", nj.mos_kategoriyalar(B, "Erkak", 0, 3), ["2-5 kun"])
 # Bosqichli (kategoriyasiz) qatorlar qalin bo'lmaydi
 KA = "<3.0 yaxshi\n3-4 xavf\n>4 yuqori xavf"
 tekshir("KA bosqichlari qalinsiz", [b for _s, b in nj.korinish(KA, "Erkak", 40)], [False, False, False])
-
-# Oddiy tahlil: kattaga bolalar qatorlari ketadi, qolgani o'zgarmaydi
-tekshir("filtr: kattaga", nj.kattaga_filtr(B, 35), "3.4-20.5")
-tekshir("filtr: bolaga o'zgarmaydi", nj.kattaga_filtr(B, 5), B)
-tekshir("filtr: noma'lum", nj.kattaga_filtr(B, None), B)
-P = "<40 yosh: 0-1.4; 40-49 yosh: 0-2.5; >70 yosh: 0-6.5"
-tekshir("filtr: PSA kattalar qatorlari qoladi", nj.kattaga_filtr(P, 45), P)
-T = "<18 yosh Ayol: 0-0.5; ≥18 yosh Ayol: 0.1-0.6; Erkak: 2-10"
-tekshir("filtr: testosteron", nj.kattaga_filtr(T, 30), "≥18 yosh Ayol: 0.1-0.6; Erkak: 2-10")
 
 # ── Jadval ↔ matn ───────────────────────────────────────────────────────────
 rows = nj.jadval_qatorlari(B)

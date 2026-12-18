@@ -128,6 +128,11 @@ NORMA_ANIQ_ALMASHTIRISH = {
         "<12 yosh: 0.0-10.0, >12 yosh: 2.0-24.9, Qandli diabetda (12 yoshdan katta): 25.0-100.0",
     "Erkak: 0.0-30.0, Ayol: 0.0-50.0, >50 yosh Ayol: 0.0-50.0": "Erkak: 0.0-30.0, Ayol: 0.0-50.0",
     "90<": ">90",
+    # Testosteron ИФА: 20-39 yosh erkak qatori tushib qolgan edi (2026-12-18) — «IFA» dagi bilan bir xil
+    "12-19 yosh Erkak: 1.0-38.0, 40-55 yosh Erkak: 6.9-21.0, "
+    ">55 yosh Erkak: 5.9-18.1, <18 yosh Ayol: 0.2-2.5, >18 yosh Ayol: 0.0-4.6":
+        "12-19 yosh Erkak: 1.0-38.0, 20-39 yosh Erkak: 8.6-29.0, 40-55 yosh Erkak: 6.9-21.0, "
+        ">55 yosh Erkak: 5.9-18.1, <18 yosh Ayol: 0.2-2.5, >18 yosh Ayol: 0.0-4.6",
     # IFA aliaslar (2026-12-05, docs/IFA_NORMALAR_TEKSHIRUV.md): chegara oralig'ida «teshik»
     # (1.00 dan 1.1 gacha hech qaysi qatorga tushmaydi) va soxta yuqori «tom» (40, 200)
     "0-1.00 Manfiy (-), 1.1-40 Musbat (+)": "0-1.0 Manfiy (-), >1.0 Musbat (+)",

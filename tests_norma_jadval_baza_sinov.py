@@ -180,9 +180,8 @@ try:
     bola = {"jins": "Erkak", "yosh": 0, "tugilgan_sana": "2026-12-15", "sana_vaqt": "2026-12-18 09:00"}
     b = bili_blanka(bola, {"umumiy": 180, "bog_langan": 4})
     um = b.get("Umumiy Bilirubin")
-    tekshir("chaqaloq: hamma qatorlar", [r[0] for r in um[1]],
-            ["0 kun: 24-149", "1 kun: 58-197", "2-5 kun: 26-205", "Kattalar: 3.4-20.5"])
-    tekshir("chaqaloq: 2-5 kun qalin", [r[1] for r in um[1]], [False, False, True, False])
+    tekshir("chaqaloq: o'z qatori qalin + kattalar", um[1],
+            [("2-5 kun: 26-205", True), ("Kattalar: 3.4-20.5", False)])
     tekshir("chaqaloq: 180 normada (strelkasiz)", um[0], "180")
 
     # Kattalar: faqat oddiy norma, 180 → ↑
@@ -219,7 +218,8 @@ try:
 
     r = revmo_blanka(katta, {"rf": 5, "crp": 2, "aslo": 180})
     a = r.get("ASLO (Antistreptolizin-O)")
-    tekshir("katta ASLO: faqat kattalar", a[1], [("0-200", False)])
+    tekshir("katta ASLO: ikkala qator, kattalari qalin", a[1],
+            [("0-14 yosh: 0-150", False), ("Kattalar: 0-200", True)])
     tekshir("katta ASLO 180 normada", a[0], "180")
 
     # ── 3) Natija jadvali uchun tanlov (select_norma_by_patient) ─────────────
