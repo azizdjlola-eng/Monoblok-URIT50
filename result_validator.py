@@ -1047,15 +1047,17 @@ def _check_component_rules(cfg, test_name, vals):
             issues.append((test_name, f"kunduzgi={k:g} + tungi={t:g} != jami={j:g}",
                            "kunduzgi va tungi diurez yig'indisi jami diurezga teng emas"))
 
-    # R3 — Lipid: LDL + HDL + VLDL umumiy xolesterindan ortiq
+    # R3 — Lipid: LDL + HDL + VLDL umumiy xolesterindan ortiq.
+    # TG ≥ 4.5 da VLDL = TG/2.2 ishonchsiz — faqat o'lchangan LDL + HDL qaraladi.
     lt = rules.get("lipid_sum_tolerance")
     if lt and "lipid" in tn:
         tc = vals.get("tc")
-        parts = [vals.get("ldl"), vals.get("hdl"), vals.get("vldl")]
+        tg_baland = (vals.get("tg") or 0) >= 4.5
+        parts = [vals.get("ldl"), vals.get("hdl")] + ([] if tg_baland else [vals.get("vldl")])
         if tc and all(p is not None for p in parts):
             s = sum(parts)
             if s > tc * lt:
-                issues.append((test_name, f"LDL+HDL+VLDL={s:.2f}, TC={tc:.2f}",
+                issues.append((test_name, f"LDL+HDL{'' if tg_baland else '+VLDL'}={s:.2f}, TC={tc:.2f}",
                                LIPID_YIGINDI_SABAB))
 
     return issues

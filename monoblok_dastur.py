@@ -5822,13 +5822,28 @@ def lipid_ldl_moslash(tc, hdl, ldl, tg):
     return yangi if yangi > 0 else None
 
 
+def lipid_tg_baland(tg):
+    """TG ≥ 4.5 — TG/2.2 formulasi ishonchsiz: VLDL hisoblanmaydi (egasi, 2026-12-22)."""
+    try:
+        return float(str(tg).replace(',', '.')) >= 4.5
+    except Exception:
+        return False
+
+
+def lipid_vldlsiz(data):
+    """TG ≥ 4.5 bo'lsa natijadan (eski saqlanganidan ham) VLDL olib tashlanadi."""
+    if isinstance(data, dict) and 'vldl' in data and lipid_tg_baland(data.get('tg')):
+        return {k: v for k, v in data.items() if k != 'vldl'}
+    return data
+
+
 def lipid_tenglash(data):
     """«Tenglashtirish» tugmasi: HDL + LDL + VLDL yig'indisini TC ga tenglaydi.
 
     O'lchangan TC, HDL, TG ga hech qachon tegilmaydi.
       • TG < 4.5  — LDL Fridvald bilan (lipid_ldl_moslash, importdagi qoida);
-      • TG ≥ 4.5  — Fridvald/TG÷2.2 ishonchsiz, shuning uchun o'lchangan LDL
-        qoladi, faqat HISOBLANGAN VLDL = TC − HDL − LDL bo'ladi.
+      • TG ≥ 4.5  — tenglanmaydi: TG hisobga kirmaydi (lipid_tg_baland), ogohlantirish
+        faqat o'lchangan HDL + LDL ning o'zi TC dan oshganda chiqadi.
     Qaytaradi: (yangi data yoki None, izoh). None — tenglab bo'lmaydi, izohda sababi."""
     try:
         tc, hdl, ldl, tg = (float(str(data[k]).replace(',', '.')) for k in ('tc', 'hdl', 'ldl', 'tg'))
@@ -5843,13 +5858,8 @@ def lipid_tenglash(data):
         if hdl > 0:
             yangi['ldl_hdl'] = round(y / hdl, 2)
         return yangi, f"LDL {ldl:g} → {y:g} (TC − HDL − TG/2.2)"
-    v = round(tc - hdl - ldl, 2)
-    if v <= 0:
-        return None, ("Tenglashtirib bo'lmaydi — HDL + LDL ning o'zi umumiy xolesterindan "
-                      "kam emas. Namunani qayta o'lchang.")
-    yangi['vldl'] = v
-    return yangi, (f"hisoblangan VLDL {tg / 2.2:.2f} → {v:g} (TC − HDL − LDL). "
-                   f"TG {tg:g} ≥ 4.5 — TG/2.2 formulasi ishonchsiz, o'lchangan LDL o'zgarmaydi")
+    return None, ("Tenglashtirib bo'lmaydi — HDL + LDL ning o'zi umumiy xolesterindan "
+                  "ko'p. Namunani qayta o'lchang.")
 
 
 def _lipid_yakka_ruscha(tahlil_id):
@@ -5950,6 +5960,9 @@ def _create_lipid_spektri_section(doc, lipid_tests: list, test_results: dict, or
     _lipid_panel = next((t for t in lipid_tests if _is_lipid_spektri_test(t.get('nomi', ''))), {})
     LIPID_ROWS = _shablon_normasini_qoy(LIPID_ROWS, _lipid_panel.get('tahlil_id'),
                                         _lipid_panel.get('nomi') or 'LIPID SPEKTRI', har_doim=True)
+    if lipid_tg_baland(lipid_data.get('tg')):      # TG/2.2 ishonchsiz — VLDL qatori chiqmaydi
+        lipid_data = lipid_vldlsiz(lipid_data)
+        LIPID_ROWS = [r for r in LIPID_ROWS if r[1] != 'vldl']
     # Nom/norma/birlik/tartib/ko'rinish — bio_blanka sozlamasi (bazadagidan ustun)
     LIPID_ROWS, _ = _bb.panel_qatorlari('lipid', LIPID_ROWS, lipid_data)
     _bemor = _bemor_norma_konteksti(order_info)   # yoshga bog'liq norma (2026-12-18)
@@ -17615,7 +17628,8 @@ Sana: {_sana_fmt}"""
                     _insert_sub_row("HDL — Yuqori zichlikli lipoprotein",         "hdl",     str(rd.get('hdl', '')),     _pn_matn(_pn, "hdl"))
                     _insert_sub_row("LDL — Past zichlikli lipoprotein",           "ldl",     str(rd.get('ldl', '')),     _pn_matn(_pn, "ldl"))
                     _insert_sub_row("Trigliseridlar (TG)",                        "tg",      str(rd.get('tg', '')),      _pn_matn(_pn, "tg"))
-                    _insert_sub_row("VLDL-xolesterin (hisoblangan)",              "vldl",    str(rd.get('vldl', '')),    _pn_matn(_pn, "vldl"))
+                    if not lipid_tg_baland(rd.get('tg')):
+                        _insert_sub_row("VLDL-xolesterin (hisoblangan)",              "vldl",    str(rd.get('vldl', '')),    _pn_matn(_pn, "vldl"))
                     _insert_sub_row("Non-HDL xolesterin (TC−HDL)",               "non_hdl", str(rd.get('non_hdl', '')), _pn_matn(_pn, "non_hdl"))
                     _insert_sub_row("Aterogenlik koeffisienti (KA) — xavf darajasi", "ka",   str(rd.get('ka', '')),      _pn_matn(_pn, "ka"))
                     _insert_sub_row("TC/HDL nisbati",                             "tc_hdl",  str(rd.get('tc_hdl', '')),  _pn_matn(_pn, "tc_hdl"))
@@ -25274,6 +25288,11 @@ Sana: {_sana_fmt}"""
                                     component_vars[comp_key].set("")
                                 continue
 
+                            # TG ≥ 4.5 — TG/2.2 ishonchsiz, VLDL bo'sh qoladi
+                            if comp_key == 'vldl' and lipid_tg_baland(var_values.get('tg')):
+                                component_vars[comp_key].set("")
+                                continue
+
                             # Umumiy formula hisoblash
                             formula_eval = formula_clean
                             all_have_values = True
@@ -25323,26 +25342,8 @@ Sana: {_sana_fmt}"""
         # Birinchi marta hisoblash
         calculate_values()
 
-        def _vldl_qoy(qiymat):
-            """Tenglangan VLDL — TG/2.2 formulasi ustidan yozib yubormasin."""
-            _calc_busy[0] = True
-            try:
-                component_vars['vldl'].set(f"{qiymat:.2f}")
-            finally:
-                _calc_busy[0] = False
-
         _is_lipid = (_is_lipid_spektri_test(test_name)
-                     and {'tc', 'hdl', 'ldl', 'tg', 'vldl'} <= set(component_vars))
-        if _is_lipid and old_result:
-            # Oldin «Tenglashtirish» bosilgan bo'lsa — oyna qayta ochilganda ham o'sha VLDL
-            try:
-                _eski = json.loads(old_result)
-                _teng, _ = lipid_tenglash(_eski)
-                if (_teng and float(_eski['tg']) >= 4.5
-                        and abs(float(_eski['vldl']) - _teng['vldl']) < 0.006):
-                    _vldl_qoy(_teng['vldl'])
-            except Exception:
-                pass
+                     and {'tc', 'hdl', 'ldl', 'tg'} <= set(component_vars))
 
         # GEPATIT A: IgM/IgG tanlangan sari xulosa (blankadagi "Xulosa" qatori bilan bir xil)
         if _is_hav and 'igm' in component_vars and 'igg' in component_vars:
@@ -25481,7 +25482,6 @@ Sana: {_sana_fmt}"""
                         tenglash=(_teng is not None, _izoh) if _izoh else None)
                     if _javob == "tenglash":
                         component_vars['ldl'].set(f"{_teng['ldl']:g}")
-                        _vldl_qoy(_teng['vldl'])
                         result_data = _yigish()
                         _teng_izoh = f"   ⚖ Tenglashtirildi: {_izoh}"
                         print(f"[LIPID] {test_name}: {_izoh}")
@@ -30107,7 +30107,7 @@ Sana: {_sana_fmt}"""
                 if ldl_f is not None: rd['ldl'] = ldl_f
                 if tg_f  is not None: rd['tg']  = tg_f
                 # Avtomatik hisoblashlar
-                if tg_f is not None:
+                if tg_f is not None and not lipid_tg_baland(tg_f):
                     rd['vldl'] = round(tg_f / 2.2, 2)
                 if tc_f is not None and hdl_f is not None:
                     rd['non_hdl'] = round(tc_f - hdl_f, 2)

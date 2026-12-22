@@ -24,7 +24,24 @@ def tekshir(nom, haqiqiy, kutilgan):
 BALAND = {"tc": 5.52, "hdl": 1.19, "ldl": 3.97, "tg": 6.8, "vldl": 3.09, "ldl_hdl": 3.34}
 ODDIY = {"tc": 6.81, "hdl": 1.44, "ldl": 5.8, "tg": 2.1, "vldl": 0.95, "ldl_hdl": 4.03}
 y, _ = m.lipid_tenglash(BALAND)
-tekshir("TG 6.8: faqat VLDL o'zgaradi", y, {**BALAND, "vldl": 0.36})
+tekshir("TG 6.8: tenglanmaydi", y, None)
+V = lambda d: rv.validate_result(126, "LIPID SPEKTRI", json.dumps(d))
+tekshir("TG 6.8 (eski VLDL 3.09 bilan ham): ogohlantirish yo'q", V(BALAND), [])
+tekshir("TG 6.8, HDL+LDL > TC: ogohlantiradi", len(V({**BALAND, "ldl": 5.8})), 1)
+tekshir("TG 2.1: ogohlantiradi", len(V(ODDIY)), 1)
+tekshir("VLDL olib tashlanadi / qoladi", ("vldl" in m.lipid_vldlsiz(BALAND), "vldl" in m.lipid_vldlsiz(ODDIY)), (False, True))
+tekshir("chegara 4.49 / 4.5", (m.lipid_tg_baland("4,49"), m.lipid_tg_baland(4.5), m.lipid_tg_baland("")), (False, True, False))
+
+# Blanka
+from docx import Document
+for nom, d, bor in (("6.8", BALAND, False), ("2.1", ODDIY, True)):
+    with mock.patch.object(m, "_panel_oldingi", lambda *a, **k: None):
+        doc = Document()
+        m._create_lipid_spektri_section(doc, [{"id": 1, "tahlil_id": 126, "nomi": "LIPID SPEKTRI"}],
+                                        {1: json.dumps(d)}, {"jins": "Erkak"})
+    matn = " ".join(c.text for q in doc.tables[0].rows for c in q.cells)
+    tekshir(f"blanka TG {nom}: VLDL qatori", "VLDL" in matn, bor)
+    tekshir(f"blanka TG {nom}: TG chiqadi", str(d["tg"]) in matn, True)
 y, _ = m.lipid_tenglash(ODDIY)
 tekshir("TG 2.1: LDL Fridvald", y, {**ODDIY, "ldl": 4.42, "ldl_hdl": 3.07})
 tekshir("HDL+LDL > TC: mumkin emas", m.lipid_tenglash({**BALAND, "ldl": 5.0})[0], None)
@@ -104,7 +121,7 @@ def oyna(data):
 
 
 with mock.patch.object(rv, "_play_sound", lambda c: None):
-    for nom, data, kut in (("TG 6.8", BALAND, (3.97, 0.36)), ("TG 2.1", ODDIY, (4.42, 0.95))):
+    for nom, data, kut in (("TG 2.1", ODDIY, (4.42, 0.95)),):
         korindi.clear()
         s, d, saqla = oyna(data)
         bos("Tenglashtirish")
@@ -119,19 +136,25 @@ with mock.patch.object(rv, "_play_sound", lambda c: None):
         saqla2.invoke()
         tekshir(f"qayta ochish {nom}: so'ralmaydi", (korindi, s2.saqlangan[-1]["vldl"]), ([], kut[1]))
 
+    korindi.clear()
     s, d, saqla = oyna(BALAND)
+    saqla.invoke()
+    r = s.saqlangan[-1]
+    tekshir("oyna TG 6.8: so'ralmaydi, VLDL yo'q", (korindi, r.get("vldl"), r["ldl"], r["tg"]), ([], None, 3.97, 6.8))
+
+    s, d, saqla = oyna(ODDIY)
     bos("Tuzataman")
     saqla.invoke()
     tekshir("Tuzataman: saqlanmaydi", (s.saqlangan, bool(d.winfo_exists())), ([], True))
     d.destroy()
 
-    s = Soxta(BALAND)
+    s = Soxta(ODDIY)
     bos("Tenglashtirish")
     tekshir("F2/Ctrl+S yo'li davom etadi", s._validate_results_before_save("t"), True)
-    tekshir("F2 yo'li: VLDL", json.loads(s.test_results[1])["vldl"], 0.36)
+    tekshir("F2 yo'li: LDL", json.loads(s.test_results[1])["ldl"], 4.42)
 
     korindi.clear()
-    s = Soxta({**BALAND, "ldl": 5.0})
+    s = Soxta({**BALAND, "ldl": 5.8})
     bos("Tuzataman")
     s._validate_results_before_save("t")
     tekshir("mumkin bo'lmasa tugma yo'q", any("Tenglash" in k for k in korindi[0]), False)
