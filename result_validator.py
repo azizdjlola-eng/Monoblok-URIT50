@@ -1015,6 +1015,14 @@ def _validate_single_value(cfg, tahlil_id, test_name, raw):
     return issues
 
 
+LIPID_YIGINDI_SABAB = "fraksiyalar yig'indisi umumiy xolesterindan sezilarli ko'p"
+
+
+def lipid_yigindi_xatosi(issues):
+    """Ro'yxatda «LDL+HDL+VLDL > TC» ogohlantirishi bormi (Tenglashtirish tugmasi uchun)."""
+    return any(i[2] == LIPID_YIGINDI_SABAB for i in issues or [])
+
+
 def _check_component_rules(cfg, test_name, vals):
     """Ko'p komponentli tahlillar uchun mantiqiy nisbat qoidalari (R1-R4)."""
     issues = []
@@ -1048,7 +1056,7 @@ def _check_component_rules(cfg, test_name, vals):
             s = sum(parts)
             if s > tc * lt:
                 issues.append((test_name, f"LDL+HDL+VLDL={s:.2f}, TC={tc:.2f}",
-                               "fraksiyalar yig'indisi umumiy xolesterindan sezilarli ko'p"))
+                               LIPID_YIGINDI_SABAB))
 
     return issues
 
@@ -1097,13 +1105,18 @@ def _play_sound(cfg):
         pass
 
 
-def confirm_save(parent, issues, cfg=None, title_extra=""):
+def confirm_save(parent, issues, cfg=None, title_extra="", tenglash=None):
     """
     Xatolik ehtimoli topilganda tasdiqlash oynasi.
 
     Qaytaradi:
       True  — laborant "Baribir saqlansin" ni tanladi (natija to'g'ri ekan)
       False — laborant "Tuzataman" ni tanladi (saqlash to'xtatiladi)
+      "tenglash" — "Tenglashtirish" bosildi (faqat tenglash berilganda):
+                   chaqiruvchi qiymatni o'zi moslab, qayta tekshiradi
+
+    tenglash: None yoki (mumkin: bool, izoh: str). mumkin=True — «Tuzataman»
+    yonida tugma chiqadi; izoh (nima o'zgarishi / nega mumkin emasligi) ko'rinadi.
 
     Xato bo'lmasa — hech narsa ko'rsatmasdan darhol True qaytaradi.
     """
@@ -1174,6 +1187,12 @@ def confirm_save(parent, issues, cfg=None, title_extra=""):
         txt.insert(tk.END, f"     Sabab: {reason}\n\n", "rs")
     txt.configure(state=tk.DISABLED)
 
+    if tenglash:
+        tk.Label(dlg, text=("⚖ Tenglashtirish: " if tenglash[0] else "⚠ ") + tenglash[1],
+                 font=("Arial", 10, "bold"), bg="#FFF4F4",
+                 fg="#0B3D91" if tenglash[0] else "#B00020",
+                 anchor="w", justify=tk.LEFT, wraplength=620, padx=14, pady=4).pack(fill=tk.X)
+
     # Tugmalar
     btns = tk.Frame(dlg, bg="#FFF4F4")
     btns.pack(fill=tk.X, padx=12, pady=(4, 12))
@@ -1190,6 +1209,15 @@ def confirm_save(parent, issues, cfg=None, title_extra=""):
                         font=("Arial", 11, "bold"), bg="#2E7D32", fg="white",
                         padx=16, pady=8, cursor="hand2", relief=tk.FLAT)
     fix_btn.pack(side=tk.LEFT)
+
+    if tenglash and tenglash[0]:
+        def do_tenglash():
+            result["ok"] = "tenglash"
+            dlg.destroy()
+
+        tk.Button(btns, text="⚖  Tenglashtirish", command=do_tenglash,
+                  font=("Arial", 11, "bold"), bg="#1565C0", fg="white",
+                  padx=16, pady=8, cursor="hand2", relief=tk.FLAT).pack(side=tk.LEFT, padx=10)
 
     force_btn = tk.Button(btns, text="Natija to'g'ri — baribir saqlansin", command=do_force,
                           font=("Arial", 10), bg="#E0E0E0", fg="#333333",

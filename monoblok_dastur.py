@@ -5822,6 +5822,36 @@ def lipid_ldl_moslash(tc, hdl, ldl, tg):
     return yangi if yangi > 0 else None
 
 
+def lipid_tenglash(data):
+    """«Tenglashtirish» tugmasi: HDL + LDL + VLDL yig'indisini TC ga tenglaydi.
+
+    O'lchangan TC, HDL, TG ga hech qachon tegilmaydi.
+      • TG < 4.5  — LDL Fridvald bilan (lipid_ldl_moslash, importdagi qoida);
+      • TG ≥ 4.5  — Fridvald/TG÷2.2 ishonchsiz, shuning uchun o'lchangan LDL
+        qoladi, faqat HISOBLANGAN VLDL = TC − HDL − LDL bo'ladi.
+    Qaytaradi: (yangi data yoki None, izoh). None — tenglab bo'lmaydi, izohda sababi."""
+    try:
+        tc, hdl, ldl, tg = (float(str(data[k]).replace(',', '.')) for k in ('tc', 'hdl', 'ldl', 'tg'))
+    except Exception:
+        return None, "Tenglashtirish uchun TC, HDL, LDL va TG to'liq bo'lishi kerak."
+    yangi = dict(data)
+    if tg < 4.5:
+        y = lipid_ldl_moslash(tc, hdl, ldl, tg)
+        if y is None:
+            return None, "Tenglashtirib bo'lmaydi — namunani qayta o'lchang."
+        yangi['ldl'], yangi['vldl'] = y, round(tg / 2.2, 2)
+        if hdl > 0:
+            yangi['ldl_hdl'] = round(y / hdl, 2)
+        return yangi, f"LDL {ldl:g} → {y:g} (TC − HDL − TG/2.2)"
+    v = round(tc - hdl - ldl, 2)
+    if v <= 0:
+        return None, ("Tenglashtirib bo'lmaydi — HDL + LDL ning o'zi umumiy xolesterindan "
+                      "kam emas. Namunani qayta o'lchang.")
+    yangi['vldl'] = v
+    return yangi, (f"hisoblangan VLDL {tg / 2.2:.2f} → {v:g} (TC − HDL − LDL). "
+                   f"TG {tg:g} ≥ 4.5 — TG/2.2 formulasi ishonchsiz, o'lchangan LDL o'zgarmaydi")
+
+
 def _lipid_yakka_ruscha(tahlil_id):
     """Yakka lipid tahlili (TC/HDL/LDL/TG) bo'lsa — ruscha nomi, aks holda None.
     A'zolik bio_blanka 'lipid' paneli sozlamasidan (tahlil_id → kalit)."""
@@ -25293,6 +25323,27 @@ Sana: {_sana_fmt}"""
         # Birinchi marta hisoblash
         calculate_values()
 
+        def _vldl_qoy(qiymat):
+            """Tenglangan VLDL — TG/2.2 formulasi ustidan yozib yubormasin."""
+            _calc_busy[0] = True
+            try:
+                component_vars['vldl'].set(f"{qiymat:.2f}")
+            finally:
+                _calc_busy[0] = False
+
+        _is_lipid = (_is_lipid_spektri_test(test_name)
+                     and {'tc', 'hdl', 'ldl', 'tg', 'vldl'} <= set(component_vars))
+        if _is_lipid and old_result:
+            # Oldin «Tenglashtirish» bosilgan bo'lsa — oyna qayta ochilganda ham o'sha VLDL
+            try:
+                _eski = json.loads(old_result)
+                _teng, _ = lipid_tenglash(_eski)
+                if (_teng and float(_eski['tg']) >= 4.5
+                        and abs(float(_eski['vldl']) - _teng['vldl']) < 0.006):
+                    _vldl_qoy(_teng['vldl'])
+            except Exception:
+                pass
+
         # GEPATIT A: IgM/IgG tanlangan sari xulosa (blankadagi "Xulosa" qatori bilan bir xil)
         if _is_hav and 'igm' in component_vars and 'igg' in component_vars:
             _hav_lbl = ttk.Label(main_container, text="", font=("Arial", 10, "bold"),
@@ -25400,14 +25451,18 @@ Sana: {_sana_fmt}"""
                 return
 
             # Natijani JSON formatida saqlash
-            result_data = {}
-            for comp_key, var in component_vars.items():
-                value = var.get().strip()
-                if value:
-                    try:
-                        result_data[comp_key] = float(value.replace(",", "."))
-                    except:
-                        result_data[comp_key] = value
+            def _yigish():
+                rd = {}
+                for comp_key, var in component_vars.items():
+                    value = var.get().strip()
+                    if value:
+                        try:
+                            rd[comp_key] = float(value.replace(",", "."))
+                        except ValueError:
+                            rd[comp_key] = value
+                return rd
+            result_data = _yigish()
+            _teng_izoh = ""
 
             # ── Xatolik ehtimoli tekshiruvi (saqlashdan OLDIN) ────────────
             # Chegaralar: result_limits.json -> "multi" bo'limi,
@@ -25418,9 +25473,24 @@ Sana: {_sana_fmt}"""
                     _issues = result_validator.validate_result(
                         _tid, test_name, json.dumps(result_data, ensure_ascii=False)
                     )
-                    if _issues and not result_validator.confirm_save(
-                        dialog, _issues, title_extra=test_name
-                    ):
+                    _teng = _izoh = None
+                    if _is_lipid and result_validator.lipid_yigindi_xatosi(_issues):
+                        _teng, _izoh = lipid_tenglash(result_data)
+                    _javob = not _issues or result_validator.confirm_save(
+                        dialog, _issues, title_extra=test_name,
+                        tenglash=(_teng is not None, _izoh) if _izoh else None)
+                    if _javob == "tenglash":
+                        component_vars['ldl'].set(f"{_teng['ldl']:g}")
+                        _vldl_qoy(_teng['vldl'])
+                        result_data = _yigish()
+                        _teng_izoh = f"   ⚖ Tenglashtirildi: {_izoh}"
+                        print(f"[LIPID] {test_name}: {_izoh}")
+                        # Boshqa shubha qolgan bo'lsa (masalan TG chegaradan tashqari) — so'raymiz
+                        _issues = result_validator.validate_result(
+                            _tid, test_name, json.dumps(result_data, ensure_ascii=False))
+                        _javob = not _issues or result_validator.confirm_save(
+                            dialog, _issues, title_extra=test_name)
+                    if not _javob:
                         return  # laborant tuzatmoqchi — dialog ochiq qoladi
                 except Exception as _ve:
                     print(f"[OGOHLANTIRISH] Natija tekshiruvida xato: {_ve}")
@@ -25450,7 +25520,7 @@ Sana: {_sana_fmt}"""
 
             self.load_tests()
             dialog.destroy()
-            self.status_var.set(f"[OK] Natija saqlandi: {test_name}")
+            self.status_var.set(f"[OK] Natija saqlandi: {test_name}{_teng_izoh}")
         
         # Tugmalar
         btn_frame = ttk.Frame(main_container)
@@ -29037,11 +29107,46 @@ Sana: {_sana_fmt}"""
 
             if not issues:
                 return True
-            return result_validator.confirm_save(self.root, issues, title_extra=title_extra)
+            teng = self._lipid_tenglash_taklifi(rows, cfg)
+            javob = result_validator.confirm_save(
+                self.root, issues, title_extra=title_extra,
+                tenglash=(teng[1] is not None, teng[2]) if teng else None)
+            if javob == "tenglash":
+                self._lipid_tenglashni_qoy(*teng)
+                return self._validate_results_before_save(title_extra)   # qolgani bo'lsa — so'raydi
+            return javob
         except Exception as e:
             # Tekshiruv o'zi xato bersa — saqlashni bloklamaymiz
             print(f"[OGOHLANTIRISH] Natija tekshiruvida xato: {e}")
             return True
+
+    def _lipid_tenglash_taklifi(self, rows, cfg):
+        """Lipid yig'indisi TC dan oshgan bo'lsa: (test, yangi data | None, izoh), aks holda None."""
+        for t in self.current_tests:
+            raw = self.test_results.get(t['id'])
+            if not raw or not _is_lipid_spektri_test(t.get('nomi', '')):
+                continue
+            try:
+                data = json.loads(raw) if isinstance(raw, str) else dict(raw)
+                if result_validator.lipid_yigindi_xatosi(result_validator.validate_result(
+                        t.get('tahlil_id'), t.get('nomi', ''), raw, cfg)):
+                    return (t, *lipid_tenglash(data))
+            except Exception as e:
+                print(f"[OGOHLANTIRISH] Lipid tenglashtirish taklifida xato: {e}")
+        return None
+
+    def _lipid_tenglashni_qoy(self, test, data, izoh):
+        """«Tenglashtirish» bosildi: natija xotirada va bazada yangilanadi."""
+        matn = json.dumps(data, ensure_ascii=False)
+        self.test_results[test['id']] = matn
+        self._mark_result_pending(test['id'], matn)
+        print(f"[LIPID] {test.get('nomi')}: {izoh}")
+        try:
+            self.save_test_result(self.current_order_id, test.get('nomi', ''), data, 'numeric')
+            self.load_tests()
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] Tenglangan lipidni saqlashda xato: {e}")
+        self.status_var.set(f"⚖ Tenglashtirildi: {izoh}")
 
     def _delta_check_issues(self, rows):
         """
