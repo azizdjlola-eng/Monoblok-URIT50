@@ -935,6 +935,91 @@ def _tune(key: str, default):
         return default
 
 
+# -- CRYSTAL (BK-280) qabul navbati modeli (22.12.2026) --
+# Conductor.exe IL (CRYSTAL.Listrans) bo'yicha:
+#  * har sendHex (QRY, ACK^Q03, natija) -> yangi ReceiveMsg oqimi -> o'sha socketda YANGI
+#    BeginReceive, yuborgan Listrans nusxasiga bog'langan; eskilari yopilmaydi. Kelgan bo'lak
+#    ENG ESKI kutayotgan qabul qilgichga tushadi (Windows ularni qo'yilgan tartibda to'ldiradi);
+#  * bo'lakdan keyin sb.Length > 1 bo'lsa qabul qilgich qayta osiladi (navbat OXIRIGA).
+#    "Bokira" qabul qilgichga 1 bayt kelsa (sb.Length == 1) u o'ladi;
+#  * bo'lakda QCK^Q02 / ACK^R01 / DSC bo'lsa Thread.Join(1000): 1 s dan keyin o'sha NUSXA
+#    ishlovchisi chaqiriladi, qabul qilgich shundan keyin qayta osiladi.
+# Shuning uchun ulanishdan keyin natijalar kelgach DSR natija oynasining (frmSwatchTest) yoki
+# yopilgan LIS oynasining qabul qilgichiga tushib yo'qolardi - LIS 2-4 marta bosilardi.
+# Model har qabul qilgichni kuzatadi; DSR dan oldin oldindagilarga 1 baytdan yuborib, DSR ni
+# aynan shu QRY ochgan qabul qilgichga (so'ragan oyna nusxasiga) yetkazamiz.
+class ListransNavbat:
+    KALIT = (b"QCK^Q02", b"ACK^R01", b"DSC")
+
+    def __init__(self, ushlash: float = 1.0, soat=None):
+        import threading
+        import time as _time
+        self.ushlash = float(ushlash)
+        self._soat = soat or _time.monotonic
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self._q = []           # [tayyor_vaqt, tartib, id, bokira]
+            self._tartib = 0
+            self._id = 0
+            self._bufer = b""
+            self.last_rx_id = None
+
+    def _keyingi(self) -> int:
+        self._tartib += 1
+        return self._tartib
+
+    def _kutayotgan(self, now) -> list:
+        return sorted((e for e in self._q if e[0] <= now), key=lambda e: (e[0], e[1]))
+
+    def _qabul(self, e, data: bytes, now):
+        if e[3] and len(data) <= 1:
+            self._q.remove(e)                  # bokira + 1 bayt -> qabul qilgich o'ladi
+            return
+        e[3] = False
+        kalit = any(k in data for k in self.KALIT)
+        e[0] = now + (self.ushlash if kalit else 0.0)   # qayta osiladi (kalit bo'lsa 1 s keyin)
+        e[1] = self._keyingi()
+
+    def on_rx(self) -> int:
+        """Analizatordan bitta xabar keldi = u yangi qabul qilgich ochdi."""
+        with self._lock:
+            now = self._soat()
+            self._id += 1
+            e = [now, self._keyingi(), self._id, True]
+            self._q.append(e)
+            self.last_rx_id = self._id
+            if self._bufer:                    # qabul qilgich yo'q paytda ketgan baytlar
+                b, self._bufer = self._bufer, b""
+                self._qabul(e, b, now)
+            return self._id
+
+    def on_tx(self, data: bytes):
+        """Biz bitta bo'lak yubordik - u navbat boshidagi qabul qilgichga tushadi."""
+        with self._lock:
+            now = self._soat()
+            q = self._kutayotgan(now)
+            if not q:
+                self._bufer += bytes(data)
+                return None
+            self._qabul(q[0], bytes(data), now)
+            return q[0][2]
+
+    def oldinda(self, target):
+        """target qabul qilgichidan oldin nechta kutayotgan qabul qilgich bor (None - topilmadi)."""
+        with self._lock:
+            for i, e in enumerate(self._kutayotgan(self._soat())):
+                if e[2] == target:
+                    return i
+            return None
+
+    def holat(self) -> dict:
+        with self._lock:
+            return {"jami": len(self._q), "bokira": sum(1 for e in self._q if e[3])}
+
+
 def _reply_msh(msh: dict, msg_type: str, ctrl: str, ts: str) -> str:
     """LIS → analizator xabarining MSH segmenti (maydon tartibi analizatornikidek:
     MSH-16=0, MSH-18=ASCII)."""

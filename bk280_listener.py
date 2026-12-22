@@ -269,18 +269,37 @@ def _resend_worker():
                 _ulanish_hisobi(rec["send"], yoqotish=1)
             try:
                 if rec["payload"] is not None:
-                    rec["send"](rec["payload"])
+                    n = _yubor_nishonga(rec["send"], rec["payload"], rec.get("target"))
                 else:
-                    rec["send"](rec["parts"][0])
+                    n = _yubor_nishonga(rec["send"], rec["parts"][0], rec.get("target"))
                     time.sleep(float(_bp._tune("dsr_delay", 0.6)))
                     rec["send"](rec["parts"][1])
                 _log(f"  [QAYTA YUBORISH] {rec['sid']}: ACK kelmadi → QCK+DSR qayta yuborildi "
-                     f"({rec['tries']}/{max_tries})")
+                     f"({rec['tries']}/{max_tries})" + (f" [navbat: {n} to'ldiruvchi]" if n else ""))
             except Exception as e:
                 _log(f"  [QAYTA YUBORISH] {rec['sid']}: yuborilmadi ({e})")
                 _resend = None
                 continue
             rec["due"] = time.time() + max(_after, 1.5)
+
+
+def _navbat_target(send):
+    """Hozir qayta ishlanayotgan xabar ochgan qabul qilgich (navbat modeli bo'lsa)."""
+    nb = getattr(getattr(send, "__self__", None), "navbat", None)
+    return nb.last_rx_id if nb is not None else None
+
+
+def _yubor_nishonga(send, payload: bytes, target) -> int:
+    """payload ni analizatordagi target qabul qilgichiga yetkazish. Qaytaradi: to'ldiruvchilar soni."""
+    tr = getattr(send, "__self__", None)
+    if target is None or getattr(tr, "navbat", None) is None:
+        send(payload)
+        return 0
+    try:
+        gap = float(_bp._tune("listrans_filler_gap", 0.01))
+    except (TypeError, ValueError):
+        gap = 0.01
+    return tr.send_navbatli(target, payload, gap=gap)
 
 
 def _ack_bytes(kind_msh: dict, kind="R01") -> list:
@@ -403,6 +422,7 @@ def _handle_query_hl7_qry(message: str, send):
 def _handle_query_hl7_qry_locked(message: str, send):
     global _resend, _last_query_time
     _last_query_time = datetime.now()
+    target = _navbat_target(send)   # shu QRY ochgan qabul qilgich - javob aynan unga borishi kerak
     q = _bp.parse_qry(message)
     sid = q.get("sample_id", "")
     model = _cfg_live.get("model", _bp.DEFAULT_MODEL)
@@ -416,14 +436,14 @@ def _handle_query_hl7_qry_locked(message: str, send):
         # Baza yotgan — "topilmadi" (NF) deb YOLG'ON aytmaymiz, ilova xatosi (AE)
         _log(f"[XATO] Baza javob bermadi, QCK AE yuborilmoqda: {e}")
         qck_ae = _bp.build_qck(q, False, err_code="207")
-        send(_bp.wrap_mllp(qck_ae, ENCODING))
+        _yubor_nishonga(send, _bp.wrap_mllp(qck_ae, ENCODING), target)
         save_query_raw("out_ae", qck_ae)
         return
 
     qck = _bp.build_qck(q, bool(od))
     qck_b = _bp.wrap_mllp(qck, ENCODING)
     if not od:
-        send(qck_b)
+        _yubor_nishonga(send, qck_b, target)
         save_query_raw("out_qck", qck)
         _log("  -> bemor topilmadi: QCK NF")
         return
@@ -458,7 +478,7 @@ def _handle_query_hl7_qry_locked(message: str, send):
     payload = combined
     how = " (QCK bilan bitta bo'lak)"
     if _combine_ok() and len(combined) <= int(_bp._tune("combine_max_bytes", 1000)):
-        send(combined)
+        nfill = _yubor_nishonga(send, combined, target)
         parts = None
     elif (_combine_ok() and _bp._tune("dsr_only_if_large", True)
           and len(dsr_b) <= int(_bp._tune("dsr_only_max_bytes", 1024))):
@@ -466,12 +486,12 @@ def _handle_query_hl7_qry_locked(message: str, send):
         # 2 ta dispatch → to'plamli LIS da ism surilishi. Analizator ishlovchisi
         # (frmSampleInput) QCK^Q02 bo'lmasa ham DSR^Q03+DSP ni qayta ishlaydi (IL), shuning
         # uchun faqat DSR — bitta bo'lak (Listrans buferi 1024 bayt, ~20 tahlilgacha).
-        send(dsr_b)
+        nfill = _yubor_nishonga(send, dsr_b, target)
         parts = None
         payload = dsr_b
         how = f" (QCK SIZ bitta bo'lak — {len(combined)} bayt sig'madi)"
     else:
-        send(qck_b)
+        nfill = _yubor_nishonga(send, qck_b, target)
         time.sleep(float(_bp._tune("dsr_delay", 0.6)))
         send(dsr_b)
         parts = (qck_b, dsr_b)
@@ -489,7 +509,9 @@ def _handle_query_hl7_qry_locked(message: str, send):
     if after > 0:
         _resend = {"sid": sid, "payload": payload if parts is None else None, "parts": parts,
                    "send": send, "sock": getattr(getattr(send, "__self__", None), "_sock", None),
-                   "tries": 0, "due": time.time() + max(after, 1.5)}
+                   "target": target, "tries": 0, "due": time.time() + max(after, 1.5)}
+    if nfill:
+        how += f" [navbat: {nfill} to'ldiruvchi bayt]"
     _log(f"  -> DSR^Q03: {od['patient'].get('fish')} | tahlillar: {[a for a, *_ in items]} "
          f"| {len(dsr)} bayt{how}")
     if len(dsr_b) > 1024:
@@ -612,6 +634,10 @@ def _alive(gen: int) -> bool:
 
 def _run_transport(cfg: dict, label: str, gen: int):
     tr = _gp.Transport(cfg, log=_log)
+    if (str(cfg.get("model", "")).startswith("biobase") and cfg.get("connection_type") == "tcp_server"
+            and _bp._tune("listrans_navbat", True)):
+        # BK-280 (CRYSTAL Listrans) qabul navbati modeli - LIS javobi so'ragan oynaga yetsin
+        tr.navbat = _bp.ListransNavbat(ushlash=float(_bp._tune("listrans_ushlash", 1.0)))
     _transports.append(tr)
     _log(f"{ANALYZER_NAME} [{label}] — {tr.describe()}")
 

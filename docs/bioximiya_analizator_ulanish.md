@@ -135,6 +135,40 @@ qayta yuborish (2.5 s, 3 marta) yo'qotishni yumshatadi.
 `BIO_XIZMAT_SUFFIX` (mutex nomi), `BIO_XIZMAT_CFG` (test sozlama JSON, masalan 127.0.0.1:18187).
 `BIO_XIZMAT_SUFFIX` bo'lsa `hl7_inbox` ga yozilmaydi.
 
+## LIS 1-urinishda o'tmasligi: ildiz va yechim - qabul navbati modeli (22.12.2026)
+
+**Alomat (egasi):** dastur/ulanish yangi ochilganda LIS tez o'tadi, keyingi safarlar bir necha
+urinishdan keyin. Logda: toza ulanishda hammasi 1-urinishda, natijalar kelgach `[QAYTA YUBORISH]`
+2-3 marta; «Подключить» bosilgach yana toza (22.12: 10:48:02 yiqildi, 10:48:10 qayta ulandi -
+keyingi 9 ta so'rov 1-urinishda).
+
+**Ildiz (Conductor.exe IL, `CRYSTAL.Listrans`, qayta tekshirildi):**
+- `sendHex` -> `Socket.Send` + yangi `ReceiveMsg` oqimi -> `BeginReceive(..., this.callback)`:
+  qabul qilgich yuborgan OYNA NUSXASIGA bog'langan (`frmSampleInput` har oynada yangi, `frmSwatchTest`
+  va `frmAll` statik). Eskisi yopilmaydi; Windows kelgan bo'lakni eng eski kutayotganiga beradi.
+- callback: `sb.Append`; matn statik maydonga; `QCK^Q02` / `ACK^R01` / `DSC` bo'lsa
+  `Thread.Join(1000)`, keyin o'sha nusxa `DataReceived` i; so'ng `sb.Length > 1` bo'lsa qayta
+  `BeginReceive` (navbat oxiriga), aks holda (bokira + 1 bayt) qabul qilgich o'ladi.
+- Biz har xabarga bitta bo'lak bilan javob beramiz, lekin u "o'z" qabul qilgichiga emas, navbat
+  boshidagiga tushadi. DSR olgan qabul qilgich abadiy qoladi, ACK^Q03 va natijalar yangilarini
+  qo'shadi -> natijalardan keyin DSR natija oynasiga (yoki yopilgan LIS oynasiga) tushib yo'qoladi.
+  Bizning transport tomonda xato yo'q (har QRY ga <1 s da to'g'ri DSR ketadi).
+
+**Yechim:** `bio_protokol.ListransNavbat` analizatordagi navbatni modellaydi (har kelgan xabar = yangi
+bokira qabul qilgich; har yuborilgan bo'lak = navbat boshi: bokira+1 bayt o'ladi, boshqasi oxiriga,
+kalit so'zli bo'lsa 1 s keyin). `Transport.send_navbatli` DSR dan oldin target (shu QRY ochgan
+qabul qilgich) oldidagi har biriga 1 baytli `0x06` yuboradi (kalit so'z yo'q - analizator hech
+narsa qilmaydi), keyin DSR aynan so'ragan oynaga tushadi. Qayta yuborish ham shu targetga.
+`TCP_NODELAY` - to'ldiruvchilar alohida segment. Logda: `-> DSR^Q03: ... [navbat: N to'ldiruvchi bayt]`.
+
+Sozlamalar (`analizator_config.json -> bioximiya`): `listrans_navbat` (true; false - eski xulq),
+`listrans_filler_gap` (0.01 s), `listrans_ushlash` (1.0 s). To'ldiruvchilar soni shu ulanishdagi
+so'rovlar soniga qarab o'sadi (60 so'rovdan keyin ~0.6 s); «Подключить» navbatni tozalaydi.
+
+**Isbot:** haqiqiy `Listrans` bilan stend - `docs/bk280_listrans_stend/` (eski kod 10/15 va 4/12,
+model bilan 15/15, 12/12, 60/60). Regressiya: `python tests_bk280_lis_navbat_sinov.py`
+(Listrans qoidalaridagi soxta analizator). **Jonli analizatorda hali sinalmagan.**
+
 ## CRYSTAL "Input string was not in a correct format" — o'lchash to'xtaydi (24.10.2026)
 
 **Belgisi:** o'lchash paytida CRYSTAL oynasida ⚠ "Input string was not in a correct format." chiqadi

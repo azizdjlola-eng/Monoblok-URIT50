@@ -738,6 +738,9 @@ class Transport:
         self._srv = None
         self._ser = None
         self._lock = threading.Lock()
+        # Analizator tomonidagi qabul navbati modeli (bio_protokol.ListransNavbat) - faqat
+        # BK-280 (CRYSTAL) uchun ulanadi: har kelgan xabar -> on_rx, har yuborilgan bo'lak -> on_tx.
+        self.navbat = None
 
     def describe(self) -> str:
         c = self.cfg
@@ -752,12 +755,35 @@ class Transport:
     # ── yuborish ──
     def send(self, data: bytes):
         with self._lock:
-            if self._sock is not None:
-                self._sock.sendall(data)
-            elif self._ser is not None:
-                self._ser.write(data)
-            else:
-                raise RuntimeError("ulanish yo'q")
+            self._send_locked(data)
+
+    def _send_locked(self, data: bytes):
+        if self._sock is not None:
+            self._sock.sendall(data)
+        elif self._ser is not None:
+            self._ser.write(data)
+        else:
+            raise RuntimeError("ulanish yo'q")
+        if self.navbat is not None:
+            self.navbat.on_tx(data)
+
+    def send_navbatli(self, target, data: bytes, filler: bytes = b"\x06", gap: float = 0.01) -> int:
+        """data ni analizatordagi `target` qabul qilgichiga yetkazish (navbat modeli bo'yicha).
+
+        Oldindagi har qabul qilgichga 1 baytli to'ldiruvchi ketadi: "bokira" qabul qilgich undan
+        o'ladi, eskisi navbat oxiriga o'tadi; ikkalasida ham analizator hech narsa qilmaydi
+        (kalit so'z yo'q). Hammasi bitta qulf ichida - oraga boshqa javob (natija ACK'i) kirib
+        sanoqni buzmasin. Qaytaradi: yuborilgan to'ldiruvchilar soni."""
+        with self._lock:
+            n = 0
+            if self.navbat is not None and target is not None:
+                n = self.navbat.oldinda(target) or 0
+            for _ in range(n):
+                self._send_locked(filler)
+                if gap > 0:
+                    time.sleep(gap)
+            self._send_locked(data)
+            return n
 
     def close(self):
         with self._lock:
@@ -818,6 +844,8 @@ class Transport:
                 except Exception as e:
                     self.log(f"[XATO] ACK yuborishda: {e}")
             for msg in blocks:
+                if self.navbat is not None:
+                    self.navbat.on_rx()      # analizator har yuborishda yangi qabul qilgich ochadi
                 try:
                     handler(msg, self.send)
                 except Exception as e:
@@ -911,7 +939,15 @@ class Transport:
                     continue
             conn.settimeout(1.0)
             self._keepalive(conn)
+            if self.navbat is not None:
+                # 1 baytli to'ldiruvchilar alohida segment bo'lib borsin (Nagle ularni qo'shmasin)
+                try:
+                    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except Exception:
+                    pass
             with self._lock:
+                if self.navbat is not None:
+                    self.navbat.reset()      # yangi socket - analizatorda qabul navbati bo'sh
                 self._sock = conn
                 self.connected = True
                 self.peer = addr
