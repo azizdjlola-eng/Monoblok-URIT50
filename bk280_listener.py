@@ -284,9 +284,14 @@ def _resend_worker():
 
 
 def _navbat_target(send):
-    """Hozir qayta ishlanayotgan xabar ochgan qabul qilgich (navbat modeli bo'lsa)."""
+    """Hozir qayta ishlanayotgan xabar ochgan qabul qilgich (navbat modeli bo'lsa).
+
+    Jonli o'chirish: analizator_config.json -> bioximiya.listrans_navbat = false qilinsa,
+    keyingi so'rovdanoq eski usul (to'ldiruvchisiz) - xizmatni qayta ochish shart emas."""
     nb = getattr(getattr(send, "__self__", None), "navbat", None)
-    return nb.last_rx_id if nb is not None else None
+    if nb is None or not _bp._tune("listrans_navbat", True):
+        return None
+    return nb.last_rx_id
 
 
 def _yubor_nishonga(send, payload: bytes, target) -> int:

@@ -169,6 +169,33 @@ so'rovlar soniga qarab o'sadi (60 so'rovdan keyin ~0.6 s); «Подключит�
 model bilan 15/15, 12/12, 60/60). Regressiya: `python tests_bk280_lis_navbat_sinov.py`
 (Listrans qoidalaridagi soxta analizator). **Jonli analizatorda hali sinalmagan.**
 
+### Jonli sinov (23.12.2026 dan) - nimaga qarash
+- `logs/bio_YYYYMMDD.log`: har DSR yonida `[navbat: N to'ldiruvchi bayt]`; `[QAYTA YUBORISH]` deyarli
+  bo'lmasligi kerak (natijalar ko'p kelgandan keyin ham). Xizmat yangi kodni analizator uzilganda o'zi
+  yuklaydi (kod yangilangan + ulanish yo'q) - ertalab CRYSTAL ochilib «Подключить» bosilgach yangi kod ishlaydi.
+- Tekshirish: holat faylida `lis_yoqotish_ulanishdan` 0 da qolishi; ism nazorati (`ISM MOS EMAS`) 0.
+
+### Muammo chiqsa - tezda oldingidek qilish (3 daraja)
+1. **Jonli o'chirish (qayta ochish shart emas):** `G:\DASTUR\URIT 50\analizator_config.json` ->
+   `"bioximiya"` ichiga `"listrans_navbat": false` qo'shing va saqlang. Keyingi LIS so'rovidanoq eski usul
+   (to'ldiruvchisiz, 2.5 s dan keyin qayta yuborish). Qaytarish: `true` yoki qatorni o'chirish.
+2. **To'ldiruvchilar sekinlatsa** (logda `navbat: 100+` va javob 2 s dan ko'p): `"listrans_filler_gap": 0.003`.
+   **To'ldiruvchilar qo'shilib ketsa** (`navbat:` bor, lekin `[QAYTA YUBORISH]` ham tez-tez):
+   `"listrans_filler_gap": 0.03`. Har holda «Подключить» navbatni tozalaydi.
+3. **Kodni butunlay qaytarish:** `git -C "G:\DASTUR\URIT 50" revert --no-edit <shu commit>` (yoki
+   GitHub'da revert qilib tortish), keyin Sozlamalar -> Bioximiya -> «♻ LIS xizmatini qayta ishga
+   tushirish» va analizatorda «Подключить».
+
+### Zaxira variantlar (yozib qo'yilgan, kodga kiritilmagan)
+- **B. Kam to'ldiruvchi:** DSR ni yangi qabul qilgichga emas, oxirgi ACK^Q03 kelgan (o'sha LIS oynasiga
+  tegishli ekani tasdiqlangan) eski qabul qilgichga yo'naltirish - to'ldiruvchilar soni o'smaydi. Xavf:
+  LIS oynasi yopib-ochilsa eski qabul qilgich yopilgan oynaniki bo'ladi (stendda eski kod 4/12 shu holat) -
+  shuning uchun asosiy variant yangi qabul qilgichni nishonlaydi.
+- **C. Avtomatik qayta ulanish taklifi:** natijalar soni `lis_qayta_ulash_natija` dan oshsa laborantga
+  «Подключить» ni eslatish (holat faylidagi `qayta_ulash_tavsiya` allaqachon bor) - analizator o'zi qayta
+  ulanmagani uchun socketni biz yopa olmaymiz (CRYSTAL "Lis_noserve" bilan to'xtaydi).
+- **D. Natija ACK'ini yubormaslik** (`ack_style: none`) - natija qabul qilgichlari o'lmaydi, yomonroq; sinalmasin.
+
 ## CRYSTAL "Input string was not in a correct format" — o'lchash to'xtaydi (24.10.2026)
 
 **Belgisi:** o'lchash paytida CRYSTAL oynasida ⚠ "Input string was not in a correct format." chiqadi

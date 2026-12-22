@@ -86,6 +86,23 @@ x = nb2.on_rx()
 tekshir("buferdagi bayt yangi bokira qabul qilgichni o'ldiradi", nb2.oldinda(x), None)
 
 
+# Jonli o'chirish tugmasi: listrans_navbat = false -> target yo'q (eski usul), qayta ochmasdan
+class _Tr:
+    def __init__(self):
+        self.navbat = bp.ListransNavbat(soat=s)
+
+    def send(self, data):
+        pass
+
+
+_tr = _Tr()
+_tr.navbat.on_rx()
+tekshir("navbat yoqiq: target bor", bl._navbat_target(_tr.send), _tr.navbat.last_rx_id)
+TUNE["listrans_navbat"] = False
+tekshir("listrans_navbat=false: target yo'q (eski usul)", bl._navbat_target(_tr.send), None)
+TUNE.pop("listrans_navbat")
+
+
 # ── 2. Soxta analizator (CRYSTAL Listrans qoidalari) ────────────────────────
 KALIT = ("QCK^Q02", "ACK^R01", "DSC")
 
