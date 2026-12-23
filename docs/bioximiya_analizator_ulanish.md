@@ -167,7 +167,24 @@ so'rovlar soniga qarab o'sadi (60 so'rovdan keyin ~0.6 s); «Подключит�
 
 **Isbot:** haqiqiy `Listrans` bilan stend - `docs/bk280_listrans_stend/` (eski kod 10/15 va 4/12,
 model bilan 15/15, 12/12, 60/60). Regressiya: `python tests_bk280_lis_navbat_sinov.py`
-(Listrans qoidalaridagi soxta analizator). **Jonli analizatorda hali sinalmagan.**
+(Listrans qoidalaridagi soxta analizator). **Jonli analizatorda tasdiqlandi (23.12.2026)** - pastda.
+
+### Jonli natija (23.12.2026, 08:26-14:41) - TASDIQLANDI
+
+| Ulanishdan beri kelgan natija | Yangi usul, 1-urinishda | Eski usul (1-22.12) |
+|---|---|---|
+| 0 | 3/3 | 533/533 (100%) |
+| 1-4 | 8/8 | 32/39 (82%) |
+| 5-29 | 13/13 | 194/315 (61%) |
+| 30+ | 15/15 | 34/76 (44%) |
+| Jami | 39/39 | 793/963 (82%) |
+
+- `[QAYTA YUBORISH]`, `[DIQQAT!]`, `[ISM MOS EMAS!]` va `[XATO]` - 0. To'ldiruvchilar 0-40 ta, ACK 1-2 s.
+- Natijasi qaytgan 37 namunada ism bazadagi bemorga mos, so'ralgan 66 tahlilning hammasi qaytdi;
+  `hl7_inbox` 159/159.
+- Natijadan oldingi so'rovlar eski usulda ham doim o'tgan: tekshirishda faqat natijalardan KEYINGI so'rovlarga qarang.
+- Mijozlar: `biobase*` + `tcp_server` da standart yoqiq (EXE ichidagi listenerda ham), sozlama kerak emas.
+  EXE o'rnatmada jonli sinalmagan - BK-280 li birinchi mijozda bir kun logni kuzating.
 
 ### Jonli sinov (23.12.2026 dan) - nimaga qarash
 - `logs/bio_YYYYMMDD.log`: har DSR yonida `[navbat: N to'ldiruvchi bayt]`; `[QAYTA YUBORISH]` deyarli
