@@ -74,11 +74,11 @@ TANISH = (
     _tanish("Soliklon Anti-B — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash", "0.1"),
     _tanish("Soliklon Anti-D super — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash",
             "0.1"),
+) + (_tanish("Qo'lqop", None, "juft", 50, turi="rasxodniy", saqlash=None),      # 100 talik quti = 50 juft
 ) + tuple(_tanish(n, None, b, None, turi="rasxodniy", saqlash=None) for n, b in (
     ("Shprits 2 ml", "dona"), ("Shprits 5 ml", "dona"), ("Shprits 10 ml", "dona"), ("Spirt", "ml"),
     ("Paxta", "paket"), ("Vakuum probirka EDTA (binafsha)", "dona"), ("Vakuum probirka biokimyo", "dona"),
-    ("Vakuum probirka ignasi", "dona"), ("Probirka oddiy", "dona"), ("Pipetka uchligi", "dona"),
-    ("Qo'lqop", "juft")))
+    ("Vakuum probirka ignasi", "dona"), ("Probirka oddiy", "dona"), ("Pipetka uchligi", "dona")))
 
 JADVALLAR = (
     """CREATE TABLE IF NOT EXISTS omb_sozlama(

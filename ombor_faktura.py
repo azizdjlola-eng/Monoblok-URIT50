@@ -224,8 +224,8 @@ def oqi(yol):
             "asl": f"{asl.group(1)} dagi {asl.group(2)}" if asl else None, "qatorlar": qatorlar}
 
 
-def summa(doc, q, qqs=True):
-    """Qatorning to'liq puli. Yuk xatida QQS ustuni yo'q — 12% qo'shiladi."""
+def summa(doc, q, qqs=False):
+    """Qatorning puli. Laboratoriyaga QQS qaytariladi (egasi, 24.12), shuning uchun odatda QQSsiz. Yuk xatida QQS ustuni yo'q — 12% qo'shiladi."""
     if not qqs:
         return q["qiymat"]
     return q["jami"] if q["jami"] is not None else (q["qiymat"] * QQS).quantize(Decimal("0.01"))
@@ -409,13 +409,13 @@ def _narx_qoy(cur, tovar_id, birlik_narx):
                     (birlik_narx, p["id"]))
 
 
-def bolak_narxi(doc, q, soni, koeff, qqs=True):
+def bolak_narxi(doc, q, soni, koeff, qqs=False):
     """(shu bo'lakning puli, 1 ombor birligi narxi)"""
     pul = (summa(doc, q, qqs) * o._d(soni) / o._d(q["soni"])).quantize(Decimal("0.01"))
     return pul, (pul / (o._d(soni) * o._d(koeff))).quantize(o._ANIQLIK)
 
 
-def saqla(cur, doc, bolaklar, faqat_narx=False, qqs=True, kim=None):
+def saqla(cur, doc, bolaklar, faqat_narx=False, qqs=False, kim=None):
     """Tayyor qatorlarni yozadi: hammasi yoki hech biri (chaqiruvchi rollback qiladi).
     bolaklar: [{q, soni, tid, koeff, emas, lot, srok, kod}]. Qaytaradi: {kirim, narx, emas} sonlari."""
     o._qulf(cur)

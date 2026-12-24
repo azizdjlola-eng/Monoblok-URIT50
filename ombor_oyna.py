@@ -667,7 +667,7 @@ class KirimOyna(_Dialog):
         self.maydon("miqdor", "Jami test / dona", "", "quti ochilgan yoki chala bo'lsa")
         self.maydon("lot", "Lot", "", "qutidagi LOT yozuvi")
         self.maydon("srok", "Yaroqlilik muddati *", "", "31.12.2027 yoki 08/2027")
-        self.maydon("narx_jami", "Jami narxi (so'm)", "", "hamma quti uchun")
+        self.maydon("narx_jami", "Jami narxi (so'm)", "", "hamma quti uchun, QQSsiz")
         self.maydon("yetkazuvchi", "Yetkazuvchi", "", royxat=ega.yetkazuvchilar(), faqat_tanlash=False)
         self.maydon("faktura", "Faktura raqami", "")
         self.maydon("kelgan_sana", "Kelgan sana", sana(datetime.date.today()))
@@ -885,7 +885,7 @@ class FakturaOyna(_Dialog):
                                text="Didoxdan yuklangan hisob-faktura yoki yuk xatini tanlang (Excel yoki PDF, "
                                     "bir nechtasini birdan ham bo'ladi).")
         self.bosh_l.pack(side="top", fill="x")
-        self.faqat_narx, self.qqs = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+        self.faqat_narx, self.qqs = tk.BooleanVar(value=False), tk.BooleanVar(value=False)
         for matn, qiymat in (("📥 Yangi kelgan yuk: omborga kirim qilinadi", False),
                              ("🕘 Eski faktura: qoldiq o'zgarmaydi, faqat narxi olinadi", True)):
             ttk.Radiobutton(yuq, text=matn, variable=self.faqat_narx, value=qiymat,
@@ -986,9 +986,9 @@ class FakturaOyna(_Dialog):
             self.bolaklar = [dict({k: q[k] for k in ("tid", "koeff", "tasdiq", "emas")}, q=q, soni=son(q["qoldi"]),
                                   ulush=q["qoldi"], lot=q["seriya"], srok="", kod=None) for q in d["qatorlar"] if q["qoldi"] > 0]
             m = (f"{fk.TUR_NOMI[d['tur']]} № {d['raqam']}, {sana(d['sana'])}. {d['firma']}. "
-                 f"{len(d['qatorlar'])} qator, {son(round(sum(fk.summa(d, q) for q in d['qatorlar'])))} so'm (QQS bilan)")
+                 f"{len(d['qatorlar'])} qator, {son(round(sum(fk.summa(d, q, True) for q in d['qatorlar'])))} so'm (QQS bilan)")
             if d["tur"] == "ttyu":
-                m += "\nYuk xatida narx QQSsiz yoziladi: «Narx QQS bilan» belgisi tursa, 12% qo'shiladi."
+                m += "\nYuk xatida narx QQSsiz yoziladi. «Narx QQS bilan» belgisi qo'yilsa, 12% qo'shiladi."
             self.bosh_l.config(text=m)
             self.keyingi_b.config(text=f"⏭ Keyingi hujjat ({len(self.navbat)} ta qoldi)")
             self.keyingi_b.pack(side="left", padx=8) if self.navbat else self.keyingi_b.pack_forget()
@@ -1516,7 +1516,7 @@ class QoldiOyna(_Dialog):
     """«Qancha qoldi» / «Tugadi» — har kuni yozilmaydigan narsalar (shprits, paxta, spirt) uchun."""
 
     def __init__(self, ega, t):
-        super().__init__(ega, "🧮 Qancha qoldi", 620, 300)
+        super().__init__(ega, "🧮 Qancha qoldi", 680, 340)
         self.t = t
         ttk.Label(self.f, text=t["nomi"], font=("Arial", 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
         m = f"Dastur hisobida: {son(t['qoldiq'])} {t['birlik']}"
@@ -1524,11 +1524,25 @@ class QoldiOyna(_Dialog):
             m += f"    Taxminan qolgani: {son(round(t['taxminiy']))} {t['birlik']} (kuniga ≈ {son(round(t['kunlik'], 1))})"
         ttk.Label(self.f, text=m).grid(row=1, column=0, columnspan=3, sticky="w", pady=6)
         self._q = 2
-        self.maydon("qolgan", "Hozir nechta qoldi *", "", t["birlik"])
+        qutilab = o._d(t["qadoqda"]) > 1
+        if qutilab:                             # qo'lqop, shprits: donalab emas, qutilab sanash oson
+            self.maydon("quti", "Nechta quti qoldi", "",
+                        f"1 quti = {son(t['qadoqda'])} {t['birlik']}. Yarim quti: 0,5")
+        self.maydon("qolgan", f"{'yoki jami' if qutilab else 'Hozir'} nechta {t['birlik']} *", "", t["birlik"])
         self.maydon("sabab", "Izoh", "")
+        if qutilab:
+            self.v["quti"].trace_add("write", self._qutidan)
         tk.Button(self.saqla_b.master, text="⛔ Tugadi", command=self._tugadi, bg="#b71c1c", fg="white",
                   font=("Arial", 11, "bold"), padx=14, pady=4).pack(side="left")
-        self.w["qolgan"].focus_set()
+        self.w["quti" if qutilab else "qolgan"].focus_set()
+
+    def _qutidan(self, *_):
+        """«2,5 quti» → «125 juft». Saqlanadigani doim «qolgan» maydoni."""
+        try:
+            n = o.miqdor_oqi(self.v["quti"].get(), nol_mumkin=True) * o._d(self.t["qadoqda"])
+            self.v["qolgan"].set(son(n if self.t["birlik"] == "ml" else round(n)))
+        except ValueError:
+            self.v["qolgan"].set("")
 
     def _tugadi(self):
         self.v["qolgan"].set("0")
