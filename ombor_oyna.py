@@ -1665,6 +1665,8 @@ class Oyna:
                 lambda x: self.ruxsat(lambda: self._tahrir(x)))).pack(side="left")
             ttk.Button(t, text="🧮 Qancha qoldi / Tugadi", command=lambda: self._tovar_bilan(
                 lambda x: self.ruxsat(lambda: QoldiOyna(self, x)))).pack(side="left", padx=6)
+            ttk.Button(t, text="🗑 O'chirish", command=lambda: self._tovar_bilan(
+                lambda x: self.ruxsat(lambda: self._ochirish(x)))).pack(side="left", padx=(0, 6))
             self.tanish_b = ttk.Button(t, text="📇 Tanish reagentlarni qo'shish",
                                        command=lambda: self.ruxsat(self._tanish_qosh))
         self.faqat = tk.BooleanVar(value=False)
@@ -1891,6 +1893,31 @@ class Oyna:
 
     def _sarf_och(self):
         self._bilan(self.s_tv, self.tahlillar, lambda a: self.ruxsat(lambda: SarfOyna(self, a)), "tahlilni")
+
+    def _ochirish(self, t):
+        qol = t["qoldiq"] + t["otgan_qoldiq"]
+        if qol > 0:
+            return messagebox.showwarning(
+                "Tovarni o'chirish", f"{t['nomi']}: omborda {son(qol)} {t['birlik']} bor, shuning uchun o'chmaydi.\n\n"
+                "Avval «🧮 Qancha qoldi / Tugadi» da «Tugadi» ni bosing, keyin o'chiring.", parent=self.win)
+        m = f"«{t['nomi']}» ro'yxatdan o'chirilsinmi?\n\n" + (
+            "Unda kirim-chiqim yo'q, butunlay o'chadi." if t["kirimsiz"] else
+            "Ro'yxatdan yo'qoladi, eski kirim-chiqim tarixi saqlanadi.")
+        nomlar = [a["nomi"] for a in self.tahlillar if t["id"] in self.retseptlar.get(a["id"], {})]
+        if nomlar:
+            m += ("\n\nShu tahlilga ulangan, ulanishi ham uziladi:\n• " + "\n• ".join(nomlar[:8])
+                  + ("\n…" if len(nomlar) > 8 else ""))
+        if self.kodlar.get(t["id"]):
+            m += "\n\nShtrix-kodi ham o'chadi."
+        if not messagebox.askyesno("Tovarni o'chirish", m, icon="warning", default="no", parent=self.win):
+            return
+
+        def bitdi(_j, xato):
+            if xato:
+                return messagebox.showerror("Ombor", xato_matni(xato), parent=self.win)
+            _toast(f"O'chirildi: {t['nomi']}", self.win)
+            self.ol()
+        self.yoz(lambda cur: o.tovar_ochir(cur, t["id"], kim=self.kim), bitdi)
 
     def _tanish_qosh(self):
         if not messagebox.askyesno(

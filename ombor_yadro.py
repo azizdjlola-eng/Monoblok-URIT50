@@ -397,6 +397,26 @@ def tovar_tahrir(cur, tovar_id, **maydonlar):
                 tuple(m.values()) + (t["id"],))
 
 
+def tovar_ochir(cur, tovar_id, kim=None):
+    """Tovarni ro'yxatdan olib tashlaydi; shtrix-kodi va nomi bo'shaydi, tahlildan uziladi.
+    Kirim-chiqimi bo'lmasa butunlay o'chadi (True). Bo'lsa — yashiriladi, tarix va hisobot saqlanadi (False)."""
+    _qulf(cur)
+    t = _tovar(cur, tovar_id)
+    qoldiq = sum((p["qoldiq"] for p in partiyalar(cur, t["id"])), NOL)
+    if qoldiq > 0:
+        raise ValueError(f"Omborda {qoldiq.normalize():f} {t['birlik']} qoldig'i bor. Avval «Qancha qoldi / Tugadi» da "
+                         "«Tugadi» ni bosing, keyin o'chiring")
+    for r in _q(cur, "SELECT tahlil_id FROM omb_retsept WHERE tovar_id=%s", (t["id"],)):
+        retsept_qoy(cur, r["tahlil_id"], t["id"], 0, kim=kim)
+    cur.execute("DELETE FROM omb_kod WHERE tovar_id=%s", (t["id"],))
+    if any(_bitta(cur, f"SELECT id FROM {j} WHERE tovar_id=%s LIMIT 1", (t["id"],)) for j in ("omb_harakat", "omb_partiya")):
+        oxiri = f" (o'chirilgan {t['id']})"         # nomi noyob: shu nomda yangi tovar ochilsin
+        cur.execute("UPDATE omb_tovar SET aktiv=0, nomi=%s WHERE id=%s", (t["nomi"][:190 - len(oxiri)] + oxiri, t["id"]))
+        return False
+    cur.execute("DELETE FROM omb_tovar WHERE id=%s", (t["id"],))
+    return True
+
+
 def _tovar(cur, tovar_id):
     t = _bitta(cur, "SELECT * FROM omb_tovar WHERE id=%s", (int(tovar_id),))
     if not t:
@@ -663,6 +683,8 @@ def kirim(cur, tovar_id, qadoq=None, miqdor=None, lot=None, srok=None, narx_jami
         if bor:
             return bor["id"]
     t = _tovar(cur, tovar_id)
+    if not t["aktiv"]:                      # boshqa kompyuterda hozirgina o'chirilgan
+        raise ValueError("Bu tovar o'chirilgan. Oynani yangilang (F5)")
     if (qadoq in (None, "")) == (miqdor in (None, "")):
         raise ValueError("Quti sonini yoki dona/test sonini kiriting (bittasini)")
     if miqdor in (None, ""):
