@@ -577,7 +577,7 @@ def kod_top(cur, kod):
     sql = "SELECT t.* FROM omb_kod k JOIN omb_tovar t ON t.id=k.tovar_id WHERE k.kod=%s"
     kalit, toliq = kod_kaliti(kod), _kod_toza(kod)
     t = _bitta(cur, sql, (kalit,))
-    if t or kalit == toliq:
+    if t or (kalit == toliq and not re.match(r"(VB|XEMA|GTIN):", kalit)):
         return t
     # Kod ajratgichdan oldin (24.12.2026 gacha) to'liq holda saqlangan yozuvlar.
     eski = next((r["kod"] for r in _q(cur, "SELECT kod FROM omb_kod") if kod_kaliti(r["kod"]) == kalit), None)
