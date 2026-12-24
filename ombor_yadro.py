@@ -27,6 +27,7 @@ Har qanday kursor (oddiy yoki dictionary) bilan ishlaydi.
 """
 
 import datetime
+import re
 from decimal import Decimal, InvalidOperation
 
 TOVAR_TURLARI = ("reagent", "kontrol", "kalibrator", "test", "rasxodniy")
@@ -34,6 +35,50 @@ TOVAR_TURLARI = ("reagent", "kontrol", "kalibrator", "test", "rasxodniy")
 CHIQIM_TURLARI = ("qc", "kalibrovka", "qayta", "brak", "muddat", "rasxod")
 NOL = Decimal("0")
 _ANIQLIK = Decimal("0.0001")
+
+
+def _tanish(nomi, firma, birlik, qadoqda, kodlar=(), tahlil=None, sarf=None, turi="reagent", saqlash="2–8 °C"):
+    return {"nomi": nomi, "firma": firma, "birlik": birlik, "qadoqda": qadoqda, "kodlar": kodlar,
+            "tahlil": tahlil, "sarf": sarf, "turi": turi, "saqlash": saqlash}
+
+
+# Laboratoriyada ishlatiladigan reagentlar (egasi yuborgan yorliq suratlari, 24.12.2026). `kodlar` —
+# kod_kaliti ko'rinishida, `tahlil` — tahlillar.nomi (faol). sarf=None: bitta tahlilga necha ml
+# ketishi analizator dasturiga bog'liq, foydalanuvchi yozadi. qadoqda=None: faqat nom taklif qilinadi.
+_VB, _X, _BS = "Vektor-Best", "XEMA", "BioSystems"
+TANISH = (
+    _tanish("Troponin I IFA — Vektor-Best A-9106", _VB, "test", 96, ("VB:009106",), "Troponin I miqdoriy IFA", 1),
+    _tanish("Ferritin IFA — Vektor-Best T-8552", _VB, "test", 96, ("VB:008552",), "Ferritin IFA", 1),
+    _tanish("Anti-HBsAg IFA — Vektor-Best D-0562", _VB, "test", 96, ("VB:000562",),
+            "Anti HBsAg (Antitelo) immunitet IFA", 1),
+    _tanish("Gepatit D antitela IFA — Vektor-Best D-0954", _VB, "test", 96, ("VB:000954",),
+            "Gepatit D (D-antitela, IFA)", 1),
+    _tanish("Kortizol IFA — XEMA K210", _X, "test", 96, ("XEMA:210",), "Kortizol IFA", 1),
+    _tanish("Testosteron IFA — XEMA K209", _X, "test", 96, ("XEMA:209",), "Testesteron IFA", 1),
+    _tanish("CA 15-3 IFA — XEMA K226", _X, "test", 96, ("XEMA:226",), "CA15-3 (ko'krak saratoni belgisi) IFA", 1),
+    _tanish("Umumiy PSA IFA — XEMA K221", _X, "test", 96, ("XEMA:221",), "Umumiy PSA IFA", 1),
+    _tanish("FSG IFA — XEMA K203", _X, "test", 96, ("XEMA:203",), "FSG (FSH) IFA", 1),
+    _tanish("LG IFA — XEMA K202", _X, "test", 96, ("XEMA:202",), "LG (LH) IFA", 1),
+    _tanish("Progesteron IFA — XEMA K207", _X, "test", 96, ("XEMA:207",), "Progesteron IFA", 1),
+    _tanish("IgE umumiy IFA — XEMA K200", _X, "test", 96, ("XEMA:200",), "IgE umumiy (Allergiya uchun) IFA", 1),
+    _tanish("T3 erkin IFA — XEMA K213", _X, "test", 96, ("XEMA:213",), "T3 erkin IFA", 1),
+    _tanish("Helicobacter pylori IgG IFA — XEMA K119", _X, "test", 96, ("XEMA:119",),
+            "Helicobakter pylori IgG IFA", 1),
+    _tanish("Vitamin B12 IFA — Monobind 7625-300A", "Monobind", "test", 96, ("GTIN:00816870020365", "7625-300A"),
+            "Vitamin B12 IFA", 1),
+    _tanish("Temir (Iron Ferrozine) — BioSystems 21509", _BS, "ml", 300, ("GTIN:08435287155099",), "Temir Fe"),
+    _tanish("Glyukoza — BioSystems 12503", _BS, "ml", 500, ("GTIN:08435287125030",), "Glyukoza"),
+    _tanish("AST — BioSystems 12531", _BS, "ml", 250, ("GTIN:08435287125313",), "Aspartat aminotransferaza (AST)"),
+    # Shtrix-kodi yo'q, nomidan tanlanadi. Bir tomchi ~0,1 ml; 10 flakon × 10 ml.
+    _tanish("Soliklon Anti-A — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash", "0.1"),
+    _tanish("Soliklon Anti-B — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash", "0.1"),
+    _tanish("Soliklon Anti-D super — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash",
+            "0.1"),
+) + tuple(_tanish(n, None, b, None, turi="rasxodniy", saqlash=None) for n, b in (
+    ("Shprits 2 ml", "dona"), ("Shprits 5 ml", "dona"), ("Shprits 10 ml", "dona"), ("Spirt", "ml"),
+    ("Paxta", "paket"), ("Vakuum probirka EDTA (binafsha)", "dona"), ("Vakuum probirka biokimyo", "dona"),
+    ("Vakuum probirka ignasi", "dona"), ("Probirka oddiy", "dona"), ("Pipetka uchligi", "dona"),
+    ("Qo'lqop", "juft")))
 
 JADVALLAR = (
     """CREATE TABLE IF NOT EXISTS omb_sozlama(
@@ -359,29 +404,235 @@ def _tovar(cur, tovar_id):
     return t
 
 
+# Skaner klaviatura kabi yozadi: Windows rus tilida tursa «EIA» o'rniga «УШФ» keladi.
+_RUSDAN = str.maketrans("йцукенгшщзхъфывапролджэячсмитьбюЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ",
+                        "qwertyuiop[]asdfghjkl;'zxcvbnm,.QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>")
+_GS = "\x1d"                                # GS1: uzunligi o'zgaruvchan maydon oxiri
+_GTIN_FIRMA = {"08435287": "BioSystems", "00816870": "Monobind"}
+
+
 def _kod_toza(kod):
-    return "".join(str(kod or "").split())[:64]
+    return "".join(str(kod or "").split()).translate(_RUSDAN)[:64]
+
+
+def _yymmdd(s):
+    """GS1 sanasi; kuni 00 bo'lsa — oyning oxirgi kuni."""
+    return srok_oqi(f"{s[2:4]}/20{s[:2]}" if s[4:] == "00" else f"{s[4:]}.{s[2:4]}.20{s[:2]}")
+
+
+def _vektor_best(k):
+    """0091061604270012800063 = 009106 (REF) 160427 (muddat) 00128 (lot) 00063 (quti raqami)."""
+    m = re.fullmatch(r"(00\d{4})(\d{6})(\d{5})\d{5}", k)
+    if not m:
+        return None
+    ref, d, lot = m.groups()
+    return {"firma": "Vektor-Best", "kalit": "VB:" + ref, "lot": lot.lstrip("0") or None,
+            "srok": srok_oqi(f"{d[:2]}.{d[2:4]}.20{d[4:]}")}
+
+
+def _xema(k):
+    """2104022122027 = 210 (REF) 402 (lot) 2 (lot bo'lagi) 12 2027 (muddat).
+    Bo'lak yozilmagan (213309102027) yoki «/» bilan (221312/2012027) bo'lishi ham mumkin.
+    Lot to'rt raqamli bo'lsa kod 13 belgiga sig'maydi va REF ning birinchi raqami tushib qoladi:
+    2641021012027 = [2]26 4102 1 01 2027. Bunda REF tanish ro'yxatdan tiklanadi.
+    Lot yil raqami va oydan boshlanadi (402 = 2024-02) — bo'linish to'g'riligi shundan tekshiriladi."""
+    oy_yil = r"(0[1-9]|1[0-2])(20\d\d)"
+    for qolip in (r"(\d{3})(\d{3,4})[/.](\d)", r"(\d{3})(\d{3})(\d?)", r"(\d{3})(\d{4})(\d)",
+                  r"(\d{2})(\d{4})(\d)"):                # «/» ruscha tilda «.» bo'lib keladi
+        m = re.fullmatch(qolip + oy_yil, k)
+        if not m:
+            continue
+        ref, lot, bolak, oy, yil = m.groups()
+        if not 1 <= int(lot[1:3]) <= 12 or (int(yil) - int(lot[0])) % 10 > 5:
+            continue
+        if len(ref) == 2:
+            r = {x for t in TANISH for x in t["kodlar"] if x.startswith("XEMA:") and x.endswith(ref)}
+            if len(r) != 1:
+                continue
+            ref = r.pop()[5:]
+        return {"firma": "XEMA", "kalit": "XEMA:" + ref, "lot": f"{lot}/{bolak}" if bolak else lot,
+                "srok": srok_oqi(f"{oy}/{yil}")}
+    return None
+
+
+def _gtin(g):
+    """GTIN-14 nazorat raqami to'g'rimi."""
+    return sum(int(x) * (3 if i % 2 == 0 else 1) for i, x in enumerate(g)) % 10 == 0
+
+
+def _gs1_havola(k):
+    """GS1 Digital Link QR: https://firma.com/01/08435287155099/10/0003539?17=280709"""
+    m = re.match(r"https?:.*?/01/(\d{14})(?=[/?#]|$)", k, re.I)
+    if not m or not _gtin(m.group(1)):
+        return None
+    lot, srok = re.search(r"/10/([^/?#]+)", k), re.search(r"[?&]17=(\d{6})", k)
+    return {"firma": _GTIN_FIRMA.get(m.group(1)[:8]), "kalit": "GTIN:" + m.group(1),
+            "lot": lot.group(1) if lot else None, "srok": _yymmdd(srok.group(1)) if srok else None}
+
+
+def _gs1(k):
+    """(01) tovar, (17) muddat, (10) lot — BioSystems, Monobind va boshqalar."""
+    k = re.sub(r"^\][A-Za-z]\d", "", k)
+    if k.startswith("(01)"):
+        k = re.sub(r"\((\d{2,3})\)", lambda m: (_GS if m.start() else "") + m.group(1), k)
+    k = k.lstrip(_GS)
+    m = re.match(r"01(\d{14})", k)
+    if not m:
+        return None
+    g = m.group(1)
+    if not _gtin(g):
+        return None                         # nazorat raqami noto'g'ri — bu GS1 emas
+    out = {"firma": _GTIN_FIRMA.get(g[:8]), "kalit": "GTIN:" + g, "lot": None, "srok": None}
+    k = k[16:].lstrip(_GS)
+    while k:
+        ai = k[:2]
+        if ai in ("11", "13", "15", "17") and re.match(r"\d{6}", k[2:]):
+            if ai == "17":
+                out["srok"] = _yymmdd(k[2:8])
+            k = k[8:].lstrip(_GS)
+        elif ai in ("10", "21"):
+            q, _, k = k[2:].partition(_GS)
+            if ai == "10":
+                # Skaner GS belgisini yubormasa lot oxiriga muddat yopishib qoladi.
+                m = None if out["srok"] or k else re.fullmatch(r"(.+?)17(\d{6})", q)
+                if m:
+                    try:
+                        out["srok"], q = _yymmdd(m.group(2)), m.group(1)
+                    except ValueError:
+                        pass
+                out["lot"] = q if 0 < len(q) <= 20 else None
+        elif ai == "20" and re.match(r"\d{2}", k[2:]):
+            k = k[4:].lstrip(_GS)
+        elif re.match(r"24[01]|30|37", k):  # katalog raqami, soni — kerak emas, o'tkazib yuboriladi
+            _, _, k = k.partition(_GS)
+        else:
+            break
+    return out
+
+
+def kod_ajrat(kod):
+    """Zavod kodi ichidagi ma'lumot: {firma, kalit, lot, srok} yoki None (oddiy kod).
+    `kalit` — tovarning o'zgarmas qismi: Vektor-Best va XEMA kodi har lotda (har qutida) boshqacha."""
+    xom = str(kod or "").strip(" \t\r\n").translate(_RUSDAN).replace(" ", "")
+    for fn, k in ((_vektor_best, _kod_toza(kod)), (_xema, _kod_toza(kod)), (_gs1, xom), (_gs1_havola, xom)):
+        try:
+            a = fn(k)
+        except ValueError:                  # ichidagi sana noto'g'ri — bu tuzilma emas
+            a = None
+        if a:
+            return a
+    return None
+
+
+def kod_kaliti(kod):
+    """Bazaga yoziladigan ko'rinish: ajratilsa — tovar qismi, aks holda kodning o'zi."""
+    a = kod_ajrat(kod)
+    return a["kalit"] if a else _kod_toza(kod)
+
+
+def lot_mos(partiya_lot, lot):
+    """XEMA kodida lot bo'lagi ba'zan yo'q: «309» yorliqdagi «309/2» ga ham mos."""
+    p, n = (" ".join(str(x or "").split()).upper() for x in (partiya_lot, lot))
+    return bool(n) and (p == n or p.startswith(n + "/"))
 
 
 def kod_bogla(cur, kod, tovar_id):
     """Zavod shtrix-kodini tovarga bog'laydi. Kod boshqa tovarniki bo'lsa — xato."""
-    kod = _kod_toza(kod)
-    if not kod:
+    kalit = kod_kaliti(kod)
+    if not kalit:
         raise ValueError("Shtrix-kod bo'sh")
+    if re.search(r"https?:|www\.|einfo\.", kalit, re.I):
+        raise ValueError("Bu yo'riqnoma havolasi (QR), tovar kodi emas. Yonidagi boshqa kodni skaner qiling")
     _tovar(cur, tovar_id)
-    bor = _bitta(cur, "SELECT k.tovar_id, t.nomi FROM omb_kod k JOIN omb_tovar t ON t.id=k.tovar_id "
-                      "WHERE k.kod=%s", (kod,))
+    bor = kod_top(cur, kod)
     if bor:
-        if int(bor["tovar_id"]) == int(tovar_id):
+        if int(bor["id"]) == int(tovar_id):
             return
         raise ValueError(f"Bu shtrix-kod boshqa tovarniki: {bor['nomi']}")
-    cur.execute("INSERT INTO omb_kod (kod, tovar_id) VALUES (%s,%s)", (kod, int(tovar_id)))
+    cur.execute("INSERT INTO omb_kod (kod, tovar_id) VALUES (%s,%s)", (kalit, int(tovar_id)))
 
 
 def kod_top(cur, kod):
     """Skaner qilingan kod → tovar lug'ati yoki None (birinchi marta kelgan tovar)."""
-    return _bitta(cur, "SELECT t.* FROM omb_kod k JOIN omb_tovar t ON t.id=k.tovar_id WHERE k.kod=%s",
-                  (_kod_toza(kod),))
+    sql = "SELECT t.* FROM omb_kod k JOIN omb_tovar t ON t.id=k.tovar_id WHERE k.kod=%s"
+    kalit, toliq = kod_kaliti(kod), _kod_toza(kod)
+    t = _bitta(cur, sql, (kalit,))
+    if t or kalit == toliq:
+        return t
+    # Kod ajratgichdan oldin (24.12.2026 gacha) to'liq holda saqlangan yozuvlar.
+    eski = next((r["kod"] for r in _q(cur, "SELECT kod FROM omb_kod") if kod_kaliti(r["kod"]) == kalit), None)
+    return _bitta(cur, sql, (eski,)) if eski else None
+
+
+def kod_oxshash(cur, kod):
+    """Tuzilishi noma'lum firma kodi har lotda boshqacha bo'lsa: boshi bir xil saqlangan kodning tovari
+    (faqat TAKLIF — foydalanuvchi tasdiqlaydi). EAN/UPC da bosh qism firmaniki, u solishtirilmaydi."""
+    k = _kod_toza(kod)
+    if len(k) < 10 or kod_ajrat(kod) or (k.isdigit() and len(k) <= 13 and _gtin(k.zfill(14))):
+        return None
+    mos = {}
+    for r in _q(cur, "SELECT kod, tovar_id FROM omb_kod"):
+        b = r["kod"]
+        if abs(len(b) - len(k)) > 2 or kod_ajrat(b) or re.match(r"(VB|XEMA|GTIN):", b):
+            continue
+        n = next((i for i, (x, y) in enumerate(zip(b.lower(), k.lower())) if x != y), min(len(b), len(k)))
+        if n >= max(5, len(k) // 3):
+            mos[r["tovar_id"]] = max(n, mos.get(r["tovar_id"], 0))
+    eng = [t for t, n in mos.items() if n == max(mos.values())]
+    return _tovar(cur, eng[0]) if len(eng) == 1 else None
+
+
+def tanish_top(kod):
+    """Kod bo'yicha tanish reagent (bazada hali yo'q bo'lsa ham) yoki None."""
+    kalit = kod_kaliti(kod).upper()
+    return next((t for t in TANISH if kalit and kalit in t["kodlar"]), None)
+
+
+def _nom_kalit(s):
+    return " ".join(str(s or "").split()).lower()
+
+
+def tahlillar(cur):
+    """Ombordan sarf ulanadigan faol laboratoriya tahlillari."""
+    return sorted(({"id": int(t["id"]), "nomi": " ".join(str(t["nomi"]).split()), "narxi": _d(t.get("narxi"))}
+                   for t in _q(cur, "SELECT * FROM tahlillar")
+                   if t.get("aktiv", 1) and (t.get("soha") or "lab") == "lab" and (t.get("turi") or "test") == "test"),
+                  key=lambda t: t["nomi"].lower())
+
+
+def tanish_qosh(cur, kim=None):
+    """Suratlardagi tanish reagentlarni ro'yxatga qo'shadi va tahliliga ulaydi. Qoldiq yozilmaydi.
+    Borlari (kodi yoki nomi bo'yicha) o'zgarmaydi, faqat ulanmagan bo'lsa ulanadi. Qaytaradi: (yangi, ulangan)."""
+    nomdan = {_nom_kalit(t["nomi"]): t["id"] for t in tahlillar(cur)}
+    yangi = ulangan = 0
+    for e in TANISH:
+        if not e["qadoqda"]:
+            continue
+        t = next(filter(None, (kod_top(cur, k) for k in e["kodlar"])), None) or _bitta(
+            cur, "SELECT * FROM omb_tovar WHERE nomi=%s", (e["nomi"],))
+        if t:
+            tid = t["id"]
+        else:
+            tid = tovar_qosh(cur, e["nomi"], e["turi"], birlik=e["birlik"], qadoqda=e["qadoqda"],
+                             ishlab_chiqaruvchi=e["firma"], saqlash=e["saqlash"])
+            yangi += 1
+        for k in e["kodlar"]:
+            if not _bitta(cur, "SELECT kod FROM omb_kod WHERE kod=%s", (k,)) and not kod_top(cur, k):
+                cur.execute("INSERT INTO omb_kod (kod, tovar_id) VALUES (%s,%s)", (k, tid))
+        tahlil = nomdan.get(_nom_kalit(e["tahlil"]))
+        if tahlil and e["sarf"] and (not t or t["birlik"] == e["birlik"] or e["birlik"] == "test") and not _bitta(
+                cur, "SELECT tovar_id FROM omb_retsept WHERE tovar_id=%s LIMIT 1", (tid,)):
+            retsept_qoy(cur, tahlil, tid, e["sarf"], kim=kim)
+            ulangan += 1
+    return yangi, ulangan
+
+
+def kodlar(cur):
+    """{tovar_id: [kod, ...]} — qidiruv uchun."""
+    out = {}
+    for r in _q(cur, "SELECT kod, tovar_id FROM omb_kod ORDER BY kod"):
+        out.setdefault(int(r["tovar_id"]), []).append(r["kod"])
+    return out
 
 
 def tovar_kodlari(cur, tovar_id):
@@ -542,12 +793,77 @@ def inventar(cur, partiya_id, haqiqiy, sabab=None, kim=None):
     return farq
 
 
+def qolgani(cur, tovar_id, qolgan, kim=None, sabab=None):
+    """«Qancha qoldi» yoki «Tugadi» (0): tovar bo'yicha sanaldi, kamaygani sarf deb yoziladi.
+    Rasxodniyda bu odatiy sarf (o'rtacha shundan chiqadi), reagentda — inventarizatsiya farqi.
+    Qaytaradi: sarf (musbat) yoki ortiqcha chiqqani (manfiy)."""
+    n = miqdor_oqi(qolgan, "Qolgan soni", nol_mumkin=True)
+    _qulf(cur)
+    t = _tovar(cur, tovar_id)
+    hammasi = partiyalar(cur, t["id"], tugagan_ham=True)
+    if not hammasi:
+        raise ValueError("Bu tovarda hali kirim yo'q. Avval kirim qiling")
+    ps = [p for p in hammasi if p["qoldiq"] > 0 and (n == 0 or not p["otgan"])]
+    farq = sum((p["qoldiq"] for p in ps), NOL) - n
+    tur = "rasxod" if t["turi"] == "rasxodniy" else "inventar"
+    sabab = sabab or ("Tugadi" if n == 0 else "Sanaldi")
+    if farq < 0:
+        p = max(ps or hammasi, key=lambda x: x["id"])
+        _harakat(cur, t["id"], p["id"], "inventar", -farq, p["birlik_narx"], sabab=sabab, kim=kim)
+    qol = farq
+    for p in ps:
+        if qol <= 0:
+            break
+        k = min(qol, p["qoldiq"])
+        _harakat(cur, t["id"], p["id"], tur, -k, p["birlik_narx"], sabab=sabab, kim=kim)
+        qol -= k
+    return farq
+
+
+def _prognoz(t, kunlar, bosh, bugun):
+    """(kunlik sarf, hozir taxminan qolgani, tugash sanasi). Ma'lumot yetmasa — None lar.
+
+    Rasxodniy har kuni yozilmaydi: o'rtacha sanashlar orasidagi sarfdan (oxirgi 6 tasi) chiqadi,
+    oxirgi sanashdan beri ketgani ham shu tezlikda ayriladi. Hali sanalmagan bo'lsa — kirimda
+    yozilgan taxminiy kunlik sarf. Qolganlarda — oxirgi 30 kundagi haqiqiy sarf (kamida 7 kunlik)."""
+    ch = [(k, q) for k, q in kunlar if q]
+    qoldiq = taxminiy = t["qoldiq"]
+    tez = NOL
+    if t["turi"] == "rasxodniy":
+        if not bosh:
+            return None, None, None
+        dan, oxirgi = (ch[-7][0] if len(ch) > 6 else bosh), (ch[-1][0] if ch else bosh)
+        n, sarf = (oxirgi - dan).days, sum((q for _, q in ch[-6:]), NOL)
+        tez = sarf / n if n > 0 and sarf > 0 else _d(t["kunlik_sarf"])
+        taxminiy = max(NOL, qoldiq - tez * max(0, (bugun - oxirgi).days))
+    elif ch:
+        dan = max(ch[0][0], bugun - datetime.timedelta(days=29))
+        n = (bugun - dan).days + 1
+        if n >= 7:
+            tez = sum((q for k, q in ch if k >= dan), NOL) / n
+    if tez <= 0:
+        return None, None, None
+    tugash = bugun + datetime.timedelta(days=min(3650, int(taxminiy / tez))) if qoldiq > 0 else None
+    return tez, taxminiy, tugash
+
+
 def tovarlar(cur, bugun=None, yaqin_kun=30):
-    """Ombor ro'yxati: har tovar — yaroqli qoldiq, muddati o'tgani, partiyasiz sarf, belgilar."""
+    """Ombor ro'yxati: har tovar — yaroqli qoldiq, muddati o'tgani, partiyasiz sarf, narx, prognoz, belgilar."""
     bugun = bugun or datetime.date.today()
-    guruh = {}
+    guruh, narxlar, kunlar = {}, {}, {}
+    for p in sorted(partiyalar(cur, bugun=bugun, tugagan_ham=True), key=lambda p: p["id"]):
+        if p["birlik_narx"] is not None:
+            narxlar[int(p["tovar_id"])] = _d(p["birlik_narx"])      # oxirgi ma'lum narx
     for p in partiyalar(cur, bugun=bugun):
         guruh.setdefault(int(p["tovar_id"]), []).append(p)
+    for r in _q(cur, """SELECT tovar_id, DATE(sana) AS kun, SUM(-miqdor) AS q,
+                               MAX(CASE WHEN tur='inventar' THEN 1 ELSE 0 END) AS inv
+                        FROM omb_harakat WHERE tur NOT IN ('kirim','brak','muddat') AND sana >= %s
+                        GROUP BY tovar_id, DATE(sana), CASE WHEN tur='inventar' THEN 1 ELSE 0 END ORDER BY kun""",
+                (bugun - datetime.timedelta(days=365),)):
+        kunlar.setdefault(int(r["tovar_id"]), []).append((sana_oqi(r["kun"]), _d(r["q"]), int(r["inv"])))
+    boshi = {int(r["tovar_id"]): sana_oqi(r["b"]) for r in _q(
+        cur, "SELECT tovar_id, MIN(sana) AS b FROM omb_harakat GROUP BY tovar_id")}
     partiyasiz = {int(r["tovar_id"]): -_d(r["q"]) for r in _q(
         cur, "SELECT tovar_id, SUM(miqdor) AS q FROM omb_harakat WHERE partiya_id IS NULL GROUP BY tovar_id")}
     out = []
@@ -559,8 +875,16 @@ def tovarlar(cur, bugun=None, yaqin_kun=30):
         t["partiyasiz"] = partiyasiz.get(int(t["id"]), NOL)
         t["qiymat"] = sum((p["qoldiq"] * _d(p["birlik_narx"]) for p in yaroqli), NOL)
         t["eng_yaqin"] = yaroqli[0]["yaroqli_gacha"] if yaroqli else None
-        t["tugagan"] = t["qoldiq"] <= 0
-        t["kam"] = not t["tugagan"] and t["qoldiq"] <= _d(t["min_qoldiq"])
+        t["kirimsiz"] = int(t["id"]) not in boshi       # faqat ro'yxatda, hali kirim ham, sarf ham yo'q
+        t["tugagan"] = t["qoldiq"] <= 0 and not t["kirimsiz"]
+        t["kam"] = t["qoldiq"] > 0 and t["qoldiq"] <= _d(t["min_qoldiq"])
+        n = sum((p["qoldiq"] for p in yaroqli if p["birlik_narx"] is not None), NOL)
+        t["narx"] = t["qiymat"] / n if n > 0 else narxlar.get(int(t["id"]))
+        rasx, kun = t["turi"] == "rasxodniy", {}
+        for k, q, inv in kunlar.get(int(t["id"]), []):
+            if rasx or not inv:             # reagentda inventarizatsiya farqi — sarf emas
+                kun[k] = kun.get(k, NOL) + q
+        t["kunlik"], t["taxminiy"], t["tugash"] = _prognoz(t, sorted(kun.items()), boshi.get(int(t["id"])), bugun)
         t["muddat_yaqin"] = bool(t["eng_yaqin"] and (t["eng_yaqin"] - bugun).days <= yaqin_kun)
         out.append(t)
     return out
@@ -602,6 +926,34 @@ def retsept_qoy(cur, tahlil_id, tovar_id, miqdor, kim=None):
         cur.execute("INSERT INTO omb_retsept (tahlil_id, tovar_id, miqdor) VALUES (%s,%s,%s)", kalit + (n,))
     cur.execute("INSERT INTO omb_retsept_tarix (tahlil_id, tovar_id, eski, yangi, kim, sana) "
                 "VALUES (%s,%s,%s,%s,%s,%s)", kalit + (eski, n or None, _matn(kim, 120), _hozir()))
+
+
+def retseptlar(cur):
+    """{tahlil_id: {tovar_id: miqdor}}"""
+    out = {}
+    for r in _q(cur, "SELECT tahlil_id, tovar_id, miqdor FROM omb_retsept ORDER BY tahlil_id, tovar_id"):
+        out.setdefault(int(r["tahlil_id"]), {})[int(r["tovar_id"])] = _d(r["miqdor"])
+    return out
+
+
+def retsept_yangila(cur, eski, yangi, tahlil_id=None, tovar_id=None, kim=None):
+    """Bitta tovarning tahlillari yoki bitta tahlilning tovarlari: {id: miqdor} ro'yxatini almashtiradi."""
+    for i in sorted(set(eski) | set(yangi)):
+        if eski.get(i) != yangi.get(i):
+            retsept_qoy(cur, tahlil_id or i, tovar_id or i, yangi.get(i, 0), kim=kim)
+
+
+def tahlil_sarfi(tahlillar, retseptlar, tovarlar):
+    """Har tahlil: ketadigan tovarlar, nechta tahlilga yetishi, tannarxi (narxi noma'lum tovar bo'lsa None)."""
+    tv = {int(t["id"]): t for t in tovarlar}
+    out = []
+    for a in tahlillar:
+        r = [(tv[i], n) for i, n in retseptlar.get(a["id"], {}).items() if i in tv]
+        yetadi = min(((int(max(NOL, t["qoldiq"]) / n), t["nomi"]) for t, n in r), default=(None, None))
+        narx = [t["narx"] for t, _ in r]
+        out.append(dict(a, sarf=r, yetadi=yetadi[0], cheklovchi=yetadi[1],
+                        tannarx=sum((_d(t["narx"]) * n for t, n in r), NOL) if r and None not in narx else None))
+    return out
 
 
 # ─────────────────────────── buyurtma sarfi ───────────────────────────
