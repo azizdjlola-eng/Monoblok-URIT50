@@ -18,13 +18,15 @@ Baza ishi ish oqimida (_Fon), tkinter ga faqat asosiy oqimda tegiladi.
 keyingi maydonga o'tadi — skaner chala kirimni saqlab yubormasin.
 """
 import datetime
+import os
 import queue
 import threading
 import time
 import tkinter as tk
 import uuid
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
+import ombor_faktura as fk
 import ombor_yadro as o
 
 TUR_NOMI = {"reagent": "Reagent", "kontrol": "Kontrol", "kalibrator": "Kalibrator",
@@ -38,7 +40,8 @@ YAQIN_KUN = 30
 TUGASH_KUN = 14           # prognoz shuncha kundan kam bo'lsa ro'yxatda ogohlantiradi
 RUXSAT_SEK = 15 * 60      # admin paroli shuncha vaqt ishlatilmasa qayta so'raladi
 SROKGACHA, OCHILGACH = "Yaroqlilik muddatigacha", "Ochilgach … kun"
-RANG = {"qizil": "#ffd6d6", "sariq": "#fff3c4", "kulrang": "#ececec"}
+RANG = {"qizil": "#ffd6d6", "sariq": "#fff3c4", "kulrang": "#ececec", "yashil": "#dcf2dc"}
+NARX_FARQI = 1.5          # fakturadagi narx oldingisidan shuncha barobar farq qilsa — ogohlantiradi
 
 
 # ─────────────────────────── ko'rinish yordamchilari (sinovda tekshiriladi) ───────────────────────────
@@ -149,6 +152,33 @@ def xodimlar(cur):
         return []                           # jadval yo'q — ism qo'lda yoziladi
 
 
+def bolak_holati(b, t, narx_avval=None, narx=None, faqat_narx=False, bugun=None):
+    """Faktura qatori (bo'lagi) holati: (matn, rang, tayyormi). t — tanlangan tovar yoki None."""
+    if b["emas"]:
+        return ("Omborga emas", "kulrang", True) if b["tasdiq"] else ("Omborga emasmi? To'g'ri bo'lsa ✔ bosing", "sariq", False)
+    if not t:
+        return "Tovarini tanlang", "qizil", False
+    if not b["koeff"]:
+        return "1 birlikda nechta ekanini yozing", "qizil", False
+    ogoh = ""
+    if narx and narx_avval:
+        k = float(narx) / float(narx_avval)
+        if k >= NARX_FARQI or k <= 1 / NARX_FARQI:
+            ogoh = f"⚠ Narx oldin {son(round(narx_avval))} so'm edi. "
+    if not b["tasdiq"]:
+        return ogoh + "Tekshirib, ✔ bosing", "sariq", False
+    if not faqat_narx:
+        try:
+            srok = o.srok_oqi(b["srok"])
+        except ValueError:
+            return "Muddati noto'g'ri yozilgan", "qizil", False
+        if srok and srok < (bugun or datetime.date.today()):
+            return "Muddati o'tgan, tekshiring", "qizil", False
+        if not srok and t["turi"] != "rasxodniy":
+            return ogoh + "Qutini skaner qiling (lot, muddat)", "sariq", False
+    return ogoh + "Tayyor", "yashil", True
+
+
 def malumot_ol(conn):
     # Oyna ochiq turganda sarf darhol ko'rinsin. Yoqilmagan bo'lsa hech narsa qilmaydi.
     hisob = o.tenglashtir(conn)
@@ -158,8 +188,16 @@ def malumot_ol(conn):
             tahlillar = o.tahlillar(cur)
         except Exception:
             tahlillar = []
+        try:
+            narxlar = fk.oxirgi_narxlar(cur)
+        except Exception:
+            narxlar = {}                    # faktura jadvallari hali yaratilmagan
+        tovarlar = o.tovarlar(cur, yaqin_kun=YAQIN_KUN)
+        for t in tovarlar:
+            t["faktura_narx"] = narxlar.get(int(t["id"]))
+            t["narx"] = t["narx"] if t["narx"] is not None else t["faktura_narx"]
         return {"tahlillar": tahlillar, "retseptlar": o.retseptlar(cur), "hisob_xato": len(hisob["xatolar"]),
-                "xodimlar": xodimlar(cur), "tovarlar": o.tovarlar(cur, yaqin_kun=YAQIN_KUN), "partiyalar": o.partiyalar(cur, tugagan_ham=True),
+                "xodimlar": xodimlar(cur), "tovarlar": tovarlar, "partiyalar": o.partiyalar(cur, tugagan_ham=True),
                 "harakatlar": o.harakatlar(cur), "kodlar": o.kodlar(cur), "boshlanish": o.boshlanish(cur)}
     finally:
         cur.close()
@@ -790,7 +828,20 @@ class KirimOyna(_Dialog):
             return self.xato(str(e), "srok")
         if muddat and muddat < datetime.date.today():
             return self.xato(f"Muddati allaqachon o'tgan: {sana(muddat)}. Yozuvni tekshiring.", "srok")
-        if not m["narx_jami"] and not messagebox.askyesno(
+        if not m["narx_jami"] and t.get("faktura_narx"):
+            try:
+                n = o.miqdor_oqi(m["miqdor"]) if m["miqdor"] else o.miqdor_oqi(m["qadoq"]) * o._d(t["qadoqda"])
+            except ValueError as e:
+                return self.xato(str(e), "miqdor" if m["miqdor"] else "qadoq")
+            j = messagebox.askyesnocancel(
+                "Narx yozilmagan", f"Oxirgi fakturada 1 {t['birlik']} {son(round(t['faktura_narx'], 2))} so'm edi.\n\n"
+                f"Shu narxda ({son(round(t['faktura_narx'] * n))} so'm) saqlansinmi?\n«Нет» — narxsiz saqlanadi.",
+                parent=self.win)
+            if j is None:
+                return self.w["narx_jami"].focus_set()
+            if j:
+                m["narx_jami"] = str(round(t["faktura_narx"] * n, 2))
+        elif not m["narx_jami"] and not messagebox.askyesno(
                 "Narx yozilmagan", "Narxsiz saqlansa, tannarx hisobiga kirmaydi.\n\nNarxsiz saqlansinmi?",
                 parent=self.win):
             return self.w["narx_jami"].focus_set()
@@ -811,6 +862,447 @@ class KirimOyna(_Dialog):
                 self.w["kod"].focus_set()
             self.ega.ol()
         self.yoz(lambda cur: kirim_saqla(cur, t["id"], m, self.ega.kim, kalit, kod), bitdi)
+
+
+class FakturaOyna(_Dialog):
+    """Didox hisob-fakturasi / yuk xatidan kirim. Qatorlar bir marta tovarga bog'lanadi, lot va muddat skanerdan.
+
+    `bolaklar` — jadval qatorlari: {q, soni, ulush, tid, koeff, tasdiq, emas, lot, srok, kod}. Bitta faktura
+    qatori bir nechta lotga bo'linishi mumkin (ulush — shu bo'lakka tegishli eng ko'p soni)."""
+    papka = os.path.join(os.path.expanduser("~"), "Downloads")      # oxirgi tanlangan papka eslab qolinadi
+
+    def __init__(self, ega, yollar=()):
+        super().__init__(ega, "🧾 Fakturadan kirim", 1260, 740)
+        self.doc = self.b = self.tid = self.yangi_kod = None
+        self.bolaklar, self.navbat, self._yuklanmoqda = [], [], False
+        self.saqla_b.config(text="✅ Tayyor qatorlarni saqlash")
+        self.xato_l.config(wraplength=1200)
+        past = self.saqla_b.master
+        ttk.Button(past, text="📂 Fayl tanlash", command=self._fayl).pack(side="left")
+        self.keyingi_b = ttk.Button(past, text="", command=self._keyingi_hujjat)
+        yuq = ttk.Frame(self.win)
+        self.bosh_l = tk.Label(yuq, anchor="w", justify="left", font=("Arial", 11, "bold"), fg="#1f4e79",
+                               text="Didoxdan yuklangan hisob-faktura yoki yuk xatini tanlang (Excel yoki PDF, "
+                                    "bir nechtasini birdan ham bo'ladi).")
+        self.bosh_l.pack(side="top", fill="x")
+        self.faqat_narx, self.qqs = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+        for matn, qiymat in (("📥 Yangi kelgan yuk: omborga kirim qilinadi", False),
+                             ("🕘 Eski faktura: qoldiq o'zgarmaydi, faqat narxi olinadi", True)):
+            ttk.Radiobutton(yuq, text=matn, variable=self.faqat_narx, value=qiymat,
+                            command=self._chiz).pack(side="left", padx=(0, 14))
+        ttk.Checkbutton(yuq, text="Narx QQS bilan", variable=self.qqs, command=self._chiz).pack(side="right")
+        self.f.pack_forget()
+        self.f.pack(side="bottom", fill="x", padx=14, pady=(2, 0))
+        yuq.pack(side="top", fill="x", padx=14, pady=(8, 4))
+        jf = ttk.Frame(self.win)
+        jf.pack(side="top", fill="both", expand=True, padx=14)
+        self.tv = ega._jadval(jf, (("tr", "№", 34), ("nomi", "Fakturadagi nomi", 310), ("miqdor", "Soni", 60),
+                                   ("tovar", "Ombordagi tovar", 215), ("kiradi", "Omborga kiradi", 160),
+                                   ("narx", "1 tasi, so'm", 80), ("lot", "Lot", 80), ("srok", "Muddati", 80),
+                                   ("holat", "Holat", 270)), "nomi")
+        self.tv.bind("<<TreeviewSelect>>", lambda _e: self._tanlandi())
+        self.qator_l = tk.Label(self.f, anchor="w", justify="left", wraplength=1200, font=("Arial", 10), fg="#1a5e20")
+        self.qator_l.grid(row=0, column=0, columnspan=4, sticky="we")
+        self._q = 1
+        self.maydon("kod", "Quti shtrix-kodi", "", "skaner qiling: qatorini o'zi topadi")
+        self.w["kod"].bind("<Return>", self._skaner)
+        self.tovar_maydoni(self._tanla)
+        self.maydon("koeff", "1 faktura birligida nechta *")
+        self.w["koeff"].bind("<Return>", lambda _e: self._togri() or "break")
+        self.maydon("soni", "Shu lotdan nechta keldi")
+        self.maydon("lot", "Lot", "", "skanerdan yoki qutidagi yozuvdan")
+        self.maydon("srok", "Yaroqlilik muddati", "", "31.12.2027 yoki 08/2027")
+        for k in ("koeff", "soni", "lot", "srok"):
+            self.v[k].trace_add("write", lambda *_a, k=k: self._yozildi(k))
+        t = ttk.Frame(self.f)
+        t.grid(row=1, column=3, rowspan=6, sticky="n", padx=(16, 0))
+        tk.Button(t, text="✔ Shu qator to'g'ri (Enter)", command=self._togri, bg="#1565c0", fg="white",
+                  font=("Arial", 10, "bold")).pack(fill="x", pady=(2, 4))
+        for matn, fn in (("➕ Yangi tovar ochish", self._yangi_tovar), ("🚫 Omborga emas", self._emas),
+                         ("✂ Qolgani boshqa lot", self._bol)):
+            ttk.Button(t, text=matn, command=fn).pack(fill="x", pady=2)
+        self._forma()
+        if yollar:
+            self._oqi(yollar)
+
+    # ── hujjat ──
+    def _fayl(self):
+        yollar = filedialog.askopenfilenames(
+            parent=self.win, title="Didox hujjati", initialdir=self.papka if os.path.isdir(self.papka) else None,
+            filetypes=[("Didox hujjati", "*.xlsx *.pdf"), ("Hammasi", "*.*")])
+        if yollar and self._tashlab_ketsa():
+            FakturaOyna.papka = os.path.dirname(yollar[0])
+            self._oqi(yollar)
+
+    def _tashlab_ketsa(self):
+        """Saqlanmagan tayyor qatorlar jimgina yo'qolmasin."""
+        n = sum(1 for b in self.bolaklar if b["srok"] or b["kod"])
+        return not n or messagebox.askyesno("Saqlanmagan", f"{n} ta qatorga kiritilgan lot va muddat saqlanmagan.\n\n"
+                                            "Boshqa hujjatga o'tilsinmi?", parent=self.win)
+
+    def _oqi(self, yollar):
+        self.bosh_l.config(text="O'qilmoqda…")
+
+        def ish(cur):
+            fk.jadval_yarat(cur)
+            docs, xatolar = {}, []
+            for y in yollar:
+                try:
+                    d = fk.oqi(y)
+                    docs.setdefault(d["kalit"], d)
+                except ValueError as e:
+                    xatolar.append(f"{os.path.basename(y)}\n    {e}")
+            # Yangisidan eskisiga: narxsiz partiyaga eng oxirgi narx yozilsin.
+            return sorted(docs.values(), key=lambda d: d["sana"], reverse=True), xatolar
+
+        def bitdi(j, xato):
+            if not self.win.winfo_exists():
+                return
+            if xato:
+                self.bosh_l.config(text="Hujjat ochilmadi")
+                return self.xato(xato_matni(xato).replace("Saqlanmadi: ", "O'qilmadi: "))
+            self.navbat, xatolar = j
+            if xatolar:
+                messagebox.showwarning("O'qilmagan fayllar", "\n\n".join(xatolar[:8]), parent=self.win)
+            if self.navbat:
+                self._hujjat(self.navbat.pop(0))
+            else:
+                self.bosh_l.config(text="Hujjat ochilmadi. Boshqa fayl tanlang.")
+        self.ega.oqi(ish, bitdi)
+
+    def _keyingi_hujjat(self):
+        if self.navbat and self._tashlab_ketsa():
+            self._hujjat(self.navbat.pop(0))
+
+    def _hujjat(self, doc, rejim=None, xabar=None):
+        """Bazadagi moslik bilan solishtirib ko'rsatadi. rejim=None — sanasiga qarab taklif qilinadi."""
+        def bitdi(d, xato):
+            if not self.win.winfo_exists():
+                return
+            if xato:
+                return self.xato(xato_matni(xato).replace("Saqlanmadi: ", "O'qilmadi: "))
+            self.doc, self.b = d, None
+            self.faqat_narx.set(fk.eskimi(d) if rejim is None else rejim)
+            self.bolaklar = [dict({k: q[k] for k in ("tid", "koeff", "tasdiq", "emas")}, q=q, soni=son(q["qoldi"]),
+                                  ulush=q["qoldi"], lot=q["seriya"], srok="", kod=None) for q in d["qatorlar"] if q["qoldi"] > 0]
+            m = (f"{fk.TUR_NOMI[d['tur']]} № {d['raqam']}, {sana(d['sana'])}. {d['firma']}. "
+                 f"{len(d['qatorlar'])} qator, {son(round(sum(fk.summa(d, q) for q in d['qatorlar'])))} so'm (QQS bilan)")
+            if d["tur"] == "ttyu":
+                m += "\nYuk xatida narx QQSsiz yoziladi: «Narx QQS bilan» belgisi tursa, 12% qo'shiladi."
+            self.bosh_l.config(text=m)
+            self.keyingi_b.config(text=f"⏭ Keyingi hujjat ({len(self.navbat)} ta qoldi)")
+            self.keyingi_b.pack(side="left", padx=8) if self.navbat else self.keyingi_b.pack_forget()
+            self._chiz()
+            self._keyingi_ish()
+            ogoh = []
+            if d["asl"]:
+                ogoh.append(f"⚠ Bu {d['asl']}-fakturaga qo'shimcha hujjat, asli kiritilgan bo'lsa takror bo'lmasin.")
+            if d["oxshash"]:
+                x = d["oxshash"]
+                ogoh.append(f"⚠ Shu firmaning {fk.TUR_NOMI[x['tur']].lower()}si № {x['raqam']} ({sana(x['sana'])}) summasi "
+                            "bir xil va kiritilgan. Bitta yukning ikkinchi hujjati emasligini tekshiring.")
+            if not self.bolaklar:
+                ogoh.append("Bu hujjatning hamma qatori avval kiritilgan.")
+            if ogoh:
+                self.xato(" ".join(ogoh))
+            elif xabar:
+                self.xato_l.config(text=xabar, fg="#1a7a1a")
+        self.ega.oqi(lambda cur: fk.moslash(cur, doc), bitdi)
+
+    # ── jadval ──
+    def _tovar(self, tid):
+        return next((t for t in self.ega.tovarlar if t["id"] == tid), None)
+
+    def _hisobi(self, b):
+        """(omborga kiradigan miqdor, 1 birlik narxi) yoki (None, None) — hali to'liq yozilmagan."""
+        try:
+            n, k = o.miqdor_oqi(b["soni"]), o.miqdor_oqi(b["koeff"])
+            return n * k, fk.bolak_narxi(self.doc, b["q"], n, k, self.qqs.get())[1]
+        except (ValueError, ArithmeticError):
+            return None, None
+
+    def _holati(self, b):
+        t, (n, narx) = self._tovar(b["tid"]), self._hisobi(b)
+        if not b["emas"] and t and b["koeff"] and n is None:
+            return "Soni noto'g'ri", "qizil", False
+        return bolak_holati(b, t, self.doc["narxlar"].get(b["tid"]), narx, self.faqat_narx.get())
+
+    def _qiymatlar(self, b):
+        q, t, (n, narx) = b["q"], self._tovar(b["tid"]), self._hisobi(b)
+        bor = t and not b["emas"]
+        return (q["tr"], q["nomi"], b["soni"], t["nomi"] if bor else "",
+                f"{b['soni']} × {son(b['koeff'])} = {son(n)} {t['birlik']}" if bor and n else "",
+                son(round(narx, 2)) if bor and narx is not None else "", b["lot"], b["srok"], self._holati(b)[0])
+
+    def _chiz(self):
+        if not self.doc:
+            return
+        qatorlar = [(i, self._qiymatlar(b), self._holati(b)[1]) for i, b in enumerate(self.bolaklar)]
+        nom = {"kirim": "✅ Kirim qilingan", "narx": "✅ Narxi olingan", "emas": "✅ Omborga emas"}
+        for q in self.doc["qatorlar"]:
+            for j, (holat, n) in enumerate(q["bor"]):
+                qatorlar.append((f"bor{q['tr']}_{j}", (q["tr"], q["nomi"], son(n), "", "", "", "", "", nom[holat]), "kulrang"))
+        self.ega._toldir(self.tv, qatorlar)
+        self._forma_matni()
+
+    def _tanlash(self, b):
+        i = str(self.bolaklar.index(b))
+        self.tv.selection_set(i)
+        self.tv.see(i)
+        self._tanlandi()
+
+    def _tanlandi(self):
+        s = self.tv.selection()
+        b = self.bolaklar[int(s[0])] if s and s[0].isdigit() and int(s[0]) < len(self.bolaklar) else None
+        if b is not self.b:
+            self.b = b
+            self._forma()
+
+    def _keyingi_ish(self):
+        """Avval tasdiqlanmagan qatorlar, keyin skaner kutayotganlari; hammasi tayyor bo'lsa — saqlash tugmasi."""
+        b = (next((b for b in self.bolaklar if not b["tasdiq"]), None)
+             or next((b for b in self.bolaklar if not self._holati(b)[2]), None))
+        if b is None:
+            if self.bolaklar:
+                self._tanlash(self.bolaklar[0])
+                self.saqla_b.focus_set()
+            else:
+                self._forma()
+            return
+        self._tanlash(b)
+        kerak = "kod" if b["tasdiq"] else "koeff" if b["tid"] or b["emas"] else "tovar"
+        self.w[kerak].focus_set()
+        if kerak == "koeff":
+            self.w["koeff"].select_range(0, "end")
+
+    # ── tanlangan qator ──
+    def _forma(self):
+        """Tanlangan qatorni maydonlarga chiqaradi."""
+        b, self._yuklanmoqda = self.b, True
+        self.tid = b["tid"] if b else None
+        t = self._tovar(self.tid)
+        self.v["tovar"].set(t["nomi"] if t else "")
+        self.v["koeff"].set(son(b["koeff"]) if b and b["koeff"] else "")
+        for k in ("soni", "lot", "srok"):
+            self.v[k].set(b[k] if b else "")
+        for k in ("tovar", "koeff", "soni", "lot", "srok"):
+            self.w[k].config(state="normal" if b else "disabled")
+        self._yuklanmoqda = False
+        self._forma_matni()
+
+    def _forma_matni(self):
+        b = self.b
+        if not b:
+            return self.qator_l.config(text="Yuqoridan qatorni tanlang." if self.bolaklar else "")
+        q, t, (n, narx) = b["q"], self._tovar(b["tid"]), self._hisobi(b)
+        m = f"{q['tr']}. {q['nomi']}\nFakturada: {son(q['soni'])} «{q['birlik']}», {son(round(fk.summa(self.doc, q, self.qqs.get())))} so'm"
+        if t and n and not b["emas"]:
+            m += f"   →   omborga {son(n)} {t['birlik']}, 1 {t['birlik']} = {son(round(narx, 2))} so'm"
+        self.qator_l.config(text=m)
+        self.izoh["koeff"].config(text=f"1 «{q['birlik']}» = nechta {t['birlik']}" if t else "")
+        self.izoh["soni"].config(text=f"fakturada {son(b['ulush'])}")
+
+    def _yangila(self):
+        """Tanlangan qator o'zgardi: faqat o'sha qator qayta chiziladi."""
+        i = str(self.bolaklar.index(self.b))
+        rang = self._holati(self.b)[1]
+        self.tv.item(i, values=self._qiymatlar(self.b), tags=(rang,) if rang else ())
+        self._forma_matni()
+
+    def _yozildi(self, k):
+        if self._yuklanmoqda or not self.b:
+            return
+        v = self.v[k].get().strip()
+        if k == "koeff":
+            try:
+                v = o.miqdor_oqi(v)
+            except ValueError:
+                v = None
+            self.b["tasdiq"] = self.b["emas"] = False
+        self.b[k] = v
+        self._yangila()
+
+    def _tanla(self, tid, matn_qolsin=False):
+        b = self.b
+        if not b:
+            return
+        self.tid = tid
+        if tid != b["tid"] or b["emas"]:
+            t = self._tovar(tid)
+            b.update(tid=tid, koeff=fk.koeff_taklif(b["q"], t) if t else None, tasdiq=False, emas=False)
+        if matn_qolsin:
+            self._yuklanmoqda = True
+            self.v["koeff"].set("")
+            self._yuklanmoqda = False
+        else:
+            self._forma()
+        self._yangila()
+
+    def _togri(self):
+        b = self.b
+        if not b:
+            return
+        if not b["emas"]:
+            if not self._tovar(b["tid"]):
+                return self.xato("Avval ombordagi tovarni tanlang yoki «➕ Yangi tovar ochish» ni bosing", "tovar")
+            if not b["koeff"]:
+                return self.xato("1 faktura birligida nechta ekanini yozing (masalan 1 qutida 100 dona)", "koeff")
+        b["tasdiq"] = True
+        self.xato_l.config(text="")
+        self._yangila()
+        self._keyingi_ish()
+
+    def _emas(self):
+        if self.b:
+            self.b.update(emas=True, tasdiq=True, tid=None, koeff=None, lot="", srok="", kod=None)
+            self._forma()
+            self._yangila()
+            self._keyingi_ish()
+
+    def _bol(self):
+        """«Shu lotdan nechta» fakturadagidan kam bo'lsa — qolgani yangi qator bo'ladi."""
+        b = self.b
+        if not b or b["emas"]:
+            return
+        try:
+            n = o.miqdor_oqi(b["soni"], "Soni")
+            if n >= b["ulush"]:
+                raise ValueError(f"Avval «Shu lotdan nechta keldi» ni yozing: {son(b['ulush'])} dan kam bo'lsin")
+        except ValueError as e:
+            return self.xato(str(e), "soni")
+        yangi = dict(b, soni=son(b["ulush"] - n), ulush=b["ulush"] - n, lot="", srok="", kod=None)
+        b["ulush"] = n
+        self.bolaklar.insert(self.bolaklar.index(b) + 1, yangi)
+        self._chiz()
+        self._tanlash(yangi)
+        self.w["kod"].focus_set()
+
+    def _yangi_tovar(self):
+        b = self.b
+        if not b:
+            return
+
+        def tayyor(tid):
+            if self.win.winfo_exists() and self.b is b:
+                if d.kod:
+                    b["kod"] = None             # kod tovar bilan birga saqlandi
+                self._tanla(tid)
+                self._grab()
+                self.w["koeff"].focus_set()
+                self.w["koeff"].select_range(0, "end")
+        d = TovarOyna(self.ega, kod=b["kod"], tayyor=tayyor, ota=self.win)
+        d.win.bind("<Destroy>", lambda e: e.widget is d.win and self.win.after(80, self._grab), add="+")
+        if d.v["nomi"].get().strip():
+            return d                            # skaner qilingan koddan tanildi
+        e, m = fk.pasport_taklif(b["q"], self.ega.tahlillar)
+        nomlar = {o._nom_kalit(t["nomi"]) for t in self.ega.tovarlar}
+        if e and o._nom_kalit(e["nomi"]) not in nomlar:
+            d._toldir(e)
+        elif m:
+            for k in ("nomi", "birlik", "ishlab_chiqaruvchi"):
+                d.v[k].set(m[k] or "")
+            d.v["turi"].set(TUR_NOMI[m["turi"]])
+            d.v["qadoqda"].set(son(m["qadoqda"]) if m["qadoqda"] else "")
+            if m["tahlil"]:
+                d.ulash.taklif(m["tahlil"], 1 if m["birlik"] in ("test", "dona") else None)
+        d.w["nomi"].focus_set()
+        return d
+
+    # ── skaner ──
+    def _skaner(self, _e=None):
+        kod = self.v["kod"].get()
+        if not self.doc or not o._kod_toza(kod):
+            return "break"
+        a = o.kod_ajrat(kod) or {}
+
+        def bitdi(t, xato):
+            if not self.win.winfo_exists() or self.v["kod"].get() != kod:
+                return
+            if xato:
+                return self.xato(xato_matni(xato))
+            self.v["kod"].set("")
+            b, izoh = self.b, ""
+            if t:
+                meniki = [x for x in self.bolaklar if x["tid"] == t["id"] and not x["emas"]]
+                if a.get("lot") and any(x["lot"] == a["lot"] and x["srok"] for x in meniki):
+                    return self.xato(f"{t['nomi']}: lot {a['lot']} kiritilgan. Keyingi qutini skaner qiling.", "kod")
+                bosh = next(iter(sorted((x for x in meniki if not x["srok"]),       # fakturada seriyasi bori — avval
+                                        key=lambda x: (x["lot"] != a.get("lot"), bool(x["lot"])))), None)
+                if meniki and not bosh:
+                    self._tanlash(meniki[-1])
+                    return self.xato(f"{t['nomi']}: bu boshqa lot {a.get('lot') or ''}. «Shu lotdan nechta keldi» ni "
+                                     "kamaytirib, «✂ Qolgani boshqa lot» ni bosing, keyin qayta skaner qiling.", "soni")
+                if bosh:
+                    b = bosh
+                elif not b or b["tasdiq"]:
+                    return self.xato(f"Bu {t['nomi']}. Fakturadagi qatorini tanlab, qayta skaner qiling.", "kod")
+                else:
+                    self._tanla(t["id"])        # qator hali bog'lanmagan edi: skaner bog'ladi
+                    izoh = f"{t['nomi']} shu qatorga bog'landi, sonini tekshirib ✔ bosing. "
+            elif not b or b["emas"]:
+                return self.xato("Yangi kod. Avval fakturadagi qatorini tanlab, qayta skaner qiling.", "kod")
+            else:
+                b["kod"] = kod
+                izoh = "Yangi kod tanlangan qatorga yozildi, saqlanganda tovarga bog'lanadi. "
+            b["lot"], b["srok"] = a.get("lot") or b["lot"], sana(a.get("srok")) or b["srok"]
+            self._tanlash(b)
+            self._forma()
+            self._yangila()
+            if b["tasdiq"] and self._holati(b)[2]:
+                self._keyingi_ish()
+            else:
+                self.w["koeff" if b["tid"] and not b["tasdiq"] else "tovar" if not b["tid"] else
+                       "srok" if b["lot"] else "lot"].focus_set()
+            self.xato_l.config(text=izoh + kod_matni(a), fg="#b35900")
+        self.ega.oqi(lambda cur: o.kod_top(cur, kod), bitdi)
+        return "break"
+
+    # ── saqlash ──
+    def _saqla(self):
+        if not self.doc:
+            return self.xato("Avval faylni tanlang")
+        tayyor = [b for b in self.bolaklar if self._holati(b)[2]]
+        if not tayyor:
+            return self.xato("Hali tayyor qator yo'q: tovarini tasdiqlang (✔), reagent qutisini skaner qiling")
+        narxmi, qqs, doc = self.faqat_narx.get(), self.qqs.get(), self.doc
+        tovarli = [b for b in tayyor if not b["emas"]]
+        qoldi = len(self.bolaklar) - len(tayyor)
+        for b in tovarli:
+            if o.miqdor_oqi(b["soni"]) > b["ulush"]:
+                self._tanlash(b)
+                return self.xato(f"Fakturada {son(b['ulush'])} ta, undan ko'p yozilgan", "soni")
+        if tovarli:
+            if narxmi:
+                m = f"{len(tovarli)} ta tovarning faqat narxi olinadi, qoldiq o'zgarmaydi."
+            else:
+                m = f"{len(tovarli)} ta qator omborga KIRIM qilinadi, qoldiq ko'payadi."
+                takror = [b for b in tovarli if b["lot"] and any(
+                    p["tovar_id"] == b["tid"] and o.lot_mos(p["lot"], b["lot"]) for p in self.ega.partiyalar)]
+                if takror:
+                    m += "\n\n⚠ Shu lot omborda bor, ikki marta kirmasin:\n" + "\n".join(
+                        f"  {self._tovar(b['tid'])['nomi']}, lot {b['lot']}" for b in takror[:6])
+                m += "\n\nBu qutilarni avval skaner bilan kiritgan bo'lsangiz, «Нет» ni bosib, «Eski faktura» ni tanlang."
+            if qoldi:
+                m += f"\n\nYana {qoldi} qator tayyor emas, ular keyinga qoladi."
+            if not messagebox.askyesno("Fakturani saqlash", m + "\n\nSaqlansinmi?", parent=self.win):
+                return
+
+        def bitdi(n):
+            _toast("Faktura saqlandi", self.ega.win)
+            xabar = "✅ Saqlandi: " + ", ".join(f"{n[k]} ta {matn}" for k, matn in (
+                ("kirim", "kirim"), ("narx", "narx"), ("emas", "omborga emas")) if n[k])
+
+            def keyin():
+                if not self.win.winfo_exists():
+                    return
+                self.saqla_b.config(state="normal")
+                self.bolaklar = []
+                if not qoldi and self.navbat and all(o.miqdor_oqi(b["soni"]) == b["ulush"] for b in tovarli):
+                    self._hujjat(self.navbat.pop(0), xabar=xabar + f" (№ {doc['raqam']}). Keyingi hujjat ochildi.")
+                else:
+                    self._hujjat(doc, rejim=narxmi, xabar=xabar)
+            self.ega.ol(keyin)
+        self.yoz(lambda cur: fk.saqla(cur, doc, tayyor, narxmi, qqs, self.ega.kim), bitdi)
 
 
 class ParolOyna(_Dialog):
@@ -1116,6 +1608,8 @@ class Oyna:
                       font=("Arial", 11, "bold"), padx=14, pady=3).pack(side="left", padx=(0, 8))
             tk.Button(f, text="📥 Kirim (skaner)", command=lambda: self.ruxsat(lambda: KirimOyna(self)),
                       bg="#1565c0", fg="white", font=("Arial", 11, "bold"), padx=14, pady=3).pack(side="left")
+            tk.Button(f, text="🧾 Fakturadan kirim", command=lambda: self.ruxsat(lambda: FakturaOyna(self)),
+                      bg="#00695c", fg="white", font=("Arial", 11, "bold"), padx=10, pady=3).pack(side="left", padx=(8, 0))
             ttk.Button(f, text="➕ Yangi tovar", command=lambda: self.ruxsat(self._yangi_tovar)).pack(
                 side="left", padx=8)
         ttk.Button(f, text="🔄 Yangilash (F5)", command=self.ol).pack(side="right")
