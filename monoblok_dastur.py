@@ -13802,9 +13802,9 @@ class MonoblokApp:
 
         ttk.Button(
             left_buttons,
-            text="DB Test (Ctrl+Shift+D)",
+            text="DB Test",            # Ctrl+Shift+D ham ishlaydi; joy 📦 Ombor ga berildi
             command=self.test_database_read,
-            width=20
+            width=8
         ).pack(side=tk.LEFT, padx=2)
 
         # OneDrive sinxronizatsiya ko'rsatkichi — natija bulutga chiqyaptimi?
@@ -13829,6 +13829,16 @@ class MonoblokApp:
             font=("Arial", 9)
         )
         self.gemo_btn.pack(side=tk.LEFT, padx=2)
+
+        # 📦 Ombor — chiqim shu yerda, laboratoriya ichida qilinadi (egasi, 2026-12-24).
+        # Ombor bitta, asosiy laboratoriyada — filialda tugma yo'q.
+        if self._ombor_kerakmi():
+            ttk.Button(
+                left_buttons,
+                text="📦 Ombor",
+                command=self.open_ombor,
+                width=10
+            ).pack(side=tk.LEFT, padx=2)
 
         ttk.Button(
             left_buttons,
@@ -13904,6 +13914,24 @@ class MonoblokApp:
         self.root.bind("<Control-s>", lambda e: self.faqat_saqlash())
         self.root.bind("<Control-p>", lambda e: self.print_results())
     
+    @staticmethod
+    def _ombor_kerakmi():
+        try:
+            import filial_belgi
+            return filial_belgi.asosiy_laboratoriyami()
+        except Exception:
+            return True
+
+    def open_ombor(self):
+        """📦 Ombor (ombor_oyna — Registratsiyadagi bilan bir xil fayl). Oyna bloklamaydi.
+        Natijada login yo'q: chiqimda ism tanlanadi, kirim va tahrirda admin paroli so'raladi."""
+        try:
+            import ombor_oyna
+            import bemor_birlashtirish as BB
+            ombor_oyna.och(self.root, self._create_fresh_connection, parol=BB.admin_parol)
+        except Exception as e:
+            messagebox.showerror("Ombor", f"Ombor ochilmadi: {e}", parent=self.root)
+
     def _amal_qator_moslash(self, event=None):
         """«Natijalar va Amallar» tugmalari bir qatorga sig'masa — chap guruh
         (Sozlamalar … Blanka Yaratish) yuqori qatorga tushadi; sig'sa — bir qator."""
@@ -25846,7 +25874,13 @@ Sana: {_sana_fmt}"""
 
         dialog = tk.Toplevel(self.root)
         dialog.title("⚙ Tizim Sozlamalari — Ulanish va Baza")
-        dialog.geometry("700x800")
+        # Noutbukda ham, katta monitorda ham ekranga moslashadi; varaq nomlari kesilmasin
+        # deb kengroq (egasi, 2026-12-24). Chetidan tortib kattalashtirsa bo'ladi.
+        try:
+            import oyna_joyi
+            oyna_joyi.joylash(dialog, 1240, 860, min_en=700, min_boy=450)
+        except Exception:
+            dialog.geometry("1240x800")
         dialog.transient(self.root)
         try:
             dialog.grab_set()
