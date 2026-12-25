@@ -147,7 +147,7 @@ _ASOS_NOMDAN = (("edta", r"edta|binafsha"), ("sitrat", r"sitrat|ko'k"), ("siydik
                 ("qon", r"shprits|spirt|paxta|igna|jgut|plastir"))
 # Umumiy qon bilan birga shuncha yoki kamroq bioximiya (ALT, saxar...) va ekspress-testlar o'sha EDTA probirkadan
 # qilinadi: avval umumiy qon, keyin sentrifuga. Alohida zardob probirkasi olinmaydi (egasi, 25.12.2026).
-MAYDA_BIO = 3
+MAYDA_BIO = 5
 _QONSIZ = re.compile(r"surtma|mazok|zamburug|kanasi|demodik|sperm|najas|axlat", re.I)      # TEST, lekin qondan emas
 SARF_OSHDI = Decimal("1.3")
 ENG_KAM_TASHRIF = 20        # shundan kam tashrifdan «1 bemorga qancha» hisoblanmaydi: tasodif katta
