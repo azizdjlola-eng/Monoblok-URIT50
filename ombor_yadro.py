@@ -37,9 +37,10 @@ NOL = Decimal("0")
 _ANIQLIK = Decimal("0.0001")
 
 
-def _tanish(nomi, firma, birlik, qadoqda, kodlar=(), tahlil=None, sarf=None, turi="reagent", saqlash="2–8 °C"):
+def _tanish(nomi, firma, birlik, qadoqda, kodlar=(), tahlil=None, sarf=None, turi="reagent", saqlash="2–8 °C",
+            quti=None):
     return {"nomi": nomi, "firma": firma, "birlik": birlik, "qadoqda": qadoqda, "kodlar": kodlar,
-            "tahlil": tahlil, "sarf": sarf, "turi": turi, "saqlash": saqlash}
+            "tahlil": tahlil, "sarf": sarf, "turi": turi, "saqlash": saqlash, "quti": quti}
 
 
 # Laboratoriyada ishlatiladigan reagentlar (egasi yuborgan yorliq suratlari, 24.12.2026, va fakturalar). `kodlar` —
@@ -126,10 +127,13 @@ TANISH = (
     _tanish("Pepsinogen I IFA — Vektor-Best", _VB, "test", 96, (), "Pepsinogen I (PGI) IFA", 1),
     _tanish("Pepsinogen II IFA — Vektor-Best", _VB, "test", 96, (), "Pepsinogen II (PGII) IFA", 1),
 ) + (_tanish("Qo'lqop", None, "juft", 50, turi="rasxodniy", saqlash=None),      # 100 talik quti = 50 juft
-) + tuple(_tanish(n, None, b, None, turi="rasxodniy", saqlash=None) for n, b in (
-    ("Shprits 2 ml", "dona"), ("Shprits 5 ml", "dona"), ("Shprits 10 ml", "dona"), ("Spirt", "ml"),
-    ("Paxta", "paket"), ("Vakuum probirka EDTA (binafsha)", "dona"), ("Vakuum probirka biokimyo", "dona"),
-    ("Vakuum probirka ignasi", "dona"), ("Probirka oddiy", "dona"), ("Pipetka uchligi", "dona")))
+) + tuple(_tanish(n, None, b, None, turi="rasxodniy", saqlash=None, quti=q) for n, b, q in (
+    # quti — fakturada yozilgan qadoq: faqat yangi tovar oynasida taklif qilinadi.
+    ("Shprits 2 ml", "dona", 100), ("Shprits 5 ml", "dona", None), ("Shprits 10 ml", "dona", None),
+    ("Spirt", "ml", None), ("Paxta", "paket", None), ("Vakuum probirka EDTA (binafsha)", "dona", 100),
+    ("Vakuum probirka biokimyo", "dona", 100), ("Vakuum probirka gel (sariq)", "dona", 100),
+    ("Vakuum probirka sitrat (ko'k)", "dona", 100), ("Vakuum probirka ignasi", "dona", 100),
+    ("Igna-kapalak 23G", "dona", 100), ("Probirka oddiy", "dona", None), ("Pipetka uchligi", "dona", None)))
 
 JADVALLAR = (
     """CREATE TABLE IF NOT EXISTS omb_sozlama(
@@ -874,6 +878,9 @@ def qolgani(cur, tovar_id, qolgan, kim=None, sabab=None):
     _qulf(cur)
     t = _tovar(cur, tovar_id)
     hammasi = partiyalar(cur, t["id"], tugagan_ham=True)
+    if not hammasi and t["turi"] == "rasxodniy" and n > 0:     # birinchi sanash — boshlang'ich qoldiq
+        kirim(cur, t["id"], miqdor=n, kim=kim)
+        return NOL
     if not hammasi:
         raise ValueError("Bu tovarda hali kirim yo'q. Avval kirim qiling")
     ps = [p for p in hammasi if p["qoldiq"] > 0 and (n == 0 or not p["otgan"])]
@@ -883,6 +890,8 @@ def qolgani(cur, tovar_id, qolgan, kim=None, sabab=None):
     if farq < 0:
         p = max(ps or hammasi, key=lambda x: x["id"])
         _harakat(cur, t["id"], p["id"], "inventar", -farq, p["birlik_narx"], sabab=sabab, kim=kim)
+    elif not farq and tur == "rasxod":      # son o'zgarmagan: sanalgan kuni baribir kerak, sarf shundan chiqadi
+        _harakat(cur, t["id"], max(ps or hammasi, key=lambda x: x["id"])["id"], tur, NOL, sabab=sabab, kim=kim)
     qol = farq
     for p in ps:
         if qol <= 0:
@@ -899,7 +908,7 @@ def _prognoz(t, kunlar, bosh, bugun):
     Rasxodniy har kuni yozilmaydi: o'rtacha sanashlar orasidagi sarfdan (oxirgi 6 tasi) chiqadi,
     oxirgi sanashdan beri ketgani ham shu tezlikda ayriladi. Hali sanalmagan bo'lsa — kirimda
     yozilgan taxminiy kunlik sarf. Qolganlarda — oxirgi 30 kundagi haqiqiy sarf (kamida 7 kunlik)."""
-    ch = [(k, q) for k, q in kunlar if q]
+    ch = [(k, q) for k, q in kunlar if q or t["turi"] == "rasxodniy"]      # rasxodniyda har yozuv — sanash
     qoldiq = taxminiy = t["qoldiq"]
     tez = NOL
     if t["turi"] == "rasxodniy":
@@ -958,6 +967,11 @@ def tovarlar(cur, bugun=None, yaqin_kun=30):
             if rasx or not inv:             # reagentda inventarizatsiya farqi — sarf emas
                 kun[k] = kun.get(k, NOL) + q
         t["kunlik"], t["taxminiy"], t["tugash"] = _prognoz(t, sorted(kun.items()), boshi.get(int(t["id"])), bugun)
+        t["sanalgan"] = max(kun) if rasx and kun else None
+        bosh = t["boshi"] = t["sanalgan"] or boshi.get(int(t["id"]))
+        t["sanalmagan_kun"] = (bugun - bosh).days if rasx and bosh else None
+        if rasx and t["taxminiy"] is not None:          # hisobdagisi oxirgi sanashniki, hozirgisi kamroq
+            t["kam"] = t["qoldiq"] > 0 and t["taxminiy"] <= _d(t["min_qoldiq"])
         t["muddat_yaqin"] = bool(t["eng_yaqin"] and (t["eng_yaqin"] - bugun).days <= yaqin_kun)
         out.append(t)
     return out
