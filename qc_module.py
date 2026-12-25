@@ -26,7 +26,7 @@ except ImportError:
     DB_AVAILABLE = False
 
 # ══════════════════════════════════════════════════════════════════
-# GEMOTOLOGIYA STANDART PARAMETRLARI (19 ta)
+# GEMATOLOGIYA STANDART PARAMETRLARI (19 ta)
 # ══════════════════════════════════════════════════════════════════
 HEMATOLOGY_PARAMS = [
     ("WBC",     "10^9/L"),
@@ -1117,7 +1117,7 @@ def open_qc_window(parent=None):
                     target = float(p['target_value'] or 0)
                     sd = float(p['sd_value'] or 0)
                     if month_str:
-                        cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s AND DATE_FORMAT(measured_at,'%%Y-%%m')=%s ORDER BY measured_at", (pid, month_str))
+                        cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s AND DATE_FORMAT(measured_at,%s)=%s ORDER BY measured_at", (pid, "%Y-%m", month_str))
                     else:
                         cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s ORDER BY measured_at", (pid,))
                     values = [float(r['measured_value']) for r in cursor.fetchall()]
@@ -1201,7 +1201,7 @@ def open_qc_window(parent=None):
 
 
 # ══════════════════════════════════════════════════════════════════
-# GEMOTOLOGIYA QC IMPORT
+# GEMATOLOGIYA QC IMPORT
 # ══════════════════════════════════════════════════════════════════
 def _import_hematology_qc(lot_id, lot_number, parent_win):
     import glob as glob_mod
@@ -1392,7 +1392,7 @@ def _generate_qc_word_report_sync(lot_id, month_str):
         info.add_run(f"Lot: ").bold = True
         info.add_run(f"{lot['lot_number']}  |  ")
         info.add_run(f"Analizator: ").bold = True
-        a_name = "Gemotologik (BC-20S)" if lot['analyzer_type'] == 'hematology' else "Bioximik (BK-280)"
+        a_name = "Gematologik (BC-20S)" if lot['analyzer_type'] == 'hematology' else "Bioximik (BK-280)"
         info.add_run(f"{a_name}  |  ")
         info.add_run(f"Level: ").bold = True
         info.add_run(f"{lot['level']}  |  ")
@@ -1424,7 +1424,7 @@ def _generate_qc_word_report_sync(lot_id, month_str):
             values = []
             if pid:
                 if month_str:
-                    cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s AND DATE_FORMAT(measured_at,'%%Y-%%m')=%s ORDER BY measured_at", (pid, month_str))
+                    cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s AND DATE_FORMAT(measured_at,%s)=%s ORDER BY measured_at", (pid, "%Y-%m", month_str))
                 else:
                     cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s ORDER BY measured_at", (pid,))
                 values = [float(r['measured_value']) for r in cursor.fetchall()]

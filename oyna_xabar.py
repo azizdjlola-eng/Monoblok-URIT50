@@ -2,7 +2,7 @@
 """
 Bloklamaydigan bildirishnoma (toast) — Registratsiya va Natija oynalari uchun.
 
-NEGA KERAK (egasi talabi, 2026-08-15): siydik / gemotologiya / bioximiya
+NEGA KERAK (egasi talabi, 2026-08-15): siydik / gematologiya / bioximiya
 analizatoridan natija asosiy oynaga o'tkazilganda har safar modal oyna chiqib,
 laborant sichqonchani olib borib OK bosishi kerak edi. Bu kuniga o'nlab marta
 takrorlanadi va sof vaqt yo'qotish — chunki xabar hech qanday QAROR

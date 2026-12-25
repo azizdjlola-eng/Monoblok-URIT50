@@ -22,7 +22,7 @@ import time
 
 MODULLAR = {
     # kalit: (UI nomi, eng kichik paket; None = faqat qo'shimcha modul sifatida)
-    "gemo_analizator":   ("Gemotologiya analizatori ulanishi", "pro"),
+    "gemo_analizator":   ("Gematologiya analizatori ulanishi", "pro"),
     "siydik_analizator": ("Siydik analizatori ulanishi", "pro"),
     "bio_analizator":    ("Bioximiya analizatori ulanishi (LIS, shtrix-kod)", "pro"),
     "oldingi_natija":    ("Blankada «Oldingi natija» ustuni", "standart"),

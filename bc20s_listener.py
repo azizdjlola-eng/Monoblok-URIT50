@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-Gemotologiya analizatori listener — UNIVERSAL (Mindray BC-20S, Genrui, Edan, Dymind, Zybio,
+Gematologiya analizatori listener — UNIVERSAL (Mindray BC-20S, Genrui, Edan, Dymind, Zybio,
 URIT, Dirui, Biobase, Erba, Cyan, Human, Sysmex, Diatron ...).
 
 Modul nomi tarixiy (BC-20S bilan boshlangan) — import qilinadigan API o'zgarmagan:
     from bc20s_listener import start_bc20s_listener, stop_bc20s_listener
-Ulanish turi/protokol/model — analizator_config.json → "gemotologiya" (Tizim Sozlamalari → Gemotologiya):
+Ulanish turi/protokol/model — analizator_config.json → "gemotologiya" (Tizim Sozlamalari → Gematologiya):
   * tcp_client  — analizator TCP SERVER (Mindray BC-20s/30s/5000: port 5100), biz ulanamiz
   * tcp_server  — analizator bizga ulanadi (Genrui, Dymind, Zybio, Edan, Biobase, URIT-5xxx ...)
   * serial      — RS-232 (Mindray BC-3000Plus HL7, URIT-3000Plus HL7, Sysmex/Human/Abacus ASTM)
@@ -32,7 +32,7 @@ try:
     from monoblok_db_config import get_analyzer
     _gema_cfg = get_analyzer("gemotologiya")
 except Exception as _e:
-    print(f"[OGOHLANTIRISH] gemotologiya config yuklanmadi: {_e}")
+    print(f"[OGOHLANTIRISH] gematologiya config yuklanmadi: {_e}")
     _gema_cfg = {}
 
 import gemo_protokol as _gp
@@ -318,7 +318,7 @@ def _save_to_db(patient: dict) -> bool:
                         (result_id, db_name, val, unit, ref,
                          f"{ANALYZER_NAME} | {now_str} | Flag: {flag}"))
 
-            # "source": "BC-20S" — gemotologiya manba tegi (tarixiy nom; gemo_monitor va
+            # "source": "BC-20S" — gematologiya manba tegi (tarixiy nom; gemo_monitor va
             # blanka shu teg bo'yicha qidiradi). Haqiqiy model "analyzer" maydonida.
             rj = json.dumps({"result": val, "unit": unit, "ref": ref,
                              "flag": flag, "source": "BC-20S", "analyzer": ANALYZER_NAME,
@@ -659,7 +659,7 @@ def _transport_loop(cfg: dict):
         tr.close()
         _transport = None
         _connected = False
-    _log("Gemotologiya listener to'xtatildi")
+    _log("Gematologiya listener to'xtatildi")
 
 
 
@@ -670,7 +670,7 @@ def start_bc20s_listener(host: str = None,
                          result_callback=None,
                          cfg: dict = None) -> threading.Thread | None:
     """
-    Gemotologiya analizatoriga ulanish (background thread). Ulanish turi/protokol/model —
+    Gematologiya analizatoriga ulanish (background thread). Ulanish turi/protokol/model —
     analizator_config.json → "gemotologiya" dan (yoki cfg parametri).
 
     Args:
@@ -715,7 +715,7 @@ def stop_bc20s_listener():
             tr.close()
         except Exception:
             pass
-    _log("Gemotologiya listener to'xtatilish so'rovi")
+    _log("Gematologiya listener to'xtatilish so'rovi")
 
 def is_running() -> bool:
     return _running and _client_thread is not None and _client_thread.is_alive()

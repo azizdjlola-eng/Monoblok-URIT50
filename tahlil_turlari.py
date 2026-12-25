@@ -23,7 +23,7 @@ import time
 # tur kaliti → (UI nomi, nima uchun kerak)
 TURLAR = {
     "gemo_cbc": ("Umumiy qon tahlili",
-                 "gemotologiya analizatori natijasi shu tahlilga tushadi; blankada 5-diff jadval, gistogramma"),
+                 "gematologiya analizatori natijasi shu tahlilga tushadi; blankada 5-diff jadval, gistogramma"),
     "siydik_umumiy": ("Siydikning umumiy tahlili",
                       "siydik analizatori / test poloska natijasi; kimyoviy + mikroskopiya jadvali"),
     "bilirubin": ("Bilirubin (umumiy, bog'langan, erkin)", "3 qatorli bilirubin paneli"),

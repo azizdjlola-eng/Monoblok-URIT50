@@ -551,7 +551,7 @@ class _Framer:
         self.encoding = encoding
         self.idle_timeout = idle_timeout
         # hl7_auto_ack=False: HL7 javobini (ACK/ORR) chaqiruvchi o'zi tuzadi
-        # (gemotologiya listener'i worklist so'roviga ORR^O02 qaytaradi)
+        # (gematologiya listener'i worklist so'roviga ORR^O02 qaytaradi)
         self.hl7_auto_ack = hl7_auto_ack
         self.buf = b""
         self.last_rx = 0.0

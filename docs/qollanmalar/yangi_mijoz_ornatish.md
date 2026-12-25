@@ -31,7 +31,7 @@ Dastur Umumiy qon, Umumiy siydik, Bilirubin, Lipid, Buyrak, GTT, Revmoproba kabi
 
 ## Boshqa sozlamalar (qisqacha)
 
-- **Gemotologiya normalari (yosh × jins)** — Gemotologiya → 🧾 Blanka ko'rinishi → 📏 Normalar.
+- **Gematologiya normalari (yosh × jins)** — Gematologiya → 🧾 Blanka ko'rinishi → 📏 Normalar.
 - **Maxsus jadvallar** (Nechiporenko, Spermogramma, Najas, Urologik surtma, GTT ...) — 🧩 Maxsus tahlillar → 📋 Maxsus jadvallar.
 - **Koagulogramma va Bilirubin normalari** — «Tahlil Qo'shish» oynasidagi sub-normalardan olinadi.
 - **Imzo rasmi, «Tasdiqladi» qatori, blanka izohi** — Blanka Sozlamalari → Klinika ma'lumotlari. Imzo — laborant vrachniki.

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Gemotologiya gistogrammalari (WBC / RBC / PLT) — Tk Canvas ga chizish.
+Gematologiya gistogrammalari (WBC / RBC / PLT) — Tk Canvas ga chizish.
 
 Ma'lumot manbai: gemo_protokol.parse_hl7_oru → patient["histograms"]
     {"WBC": {"data": [128 int 0..255], "lines": [kanal (0..255)], "flags": ["R1"]}, ...}

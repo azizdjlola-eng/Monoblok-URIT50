@@ -1568,7 +1568,7 @@ def _save_to_dict(patients_dict, patient):
 
 def parse_hl7_file(file_path):
     """
-    Gemotologiya TXT fayldan barcha bemorlarni parse qilish.
+    Gematologiya TXT fayldan barcha bemorlarni parse qilish.
     Fayl bir nechta xabardan iborat bo'lishi mumkin (HL7: MSH| bloklar; ASTM: H| bloklar).
     Parser gemo_protokol da — Mindray, Genrui, Edan, Dymind, Sysmex (ASTM) ... uchun umumiy.
     Qaytaradi: {sample_id: {time, name, age, gender, tests, abnormal, file_path}}

@@ -527,7 +527,7 @@ def open_window(parent=None, on_import_callback=None):
 
     window = tk.Toplevel(parent)
     window.title("Bioximiya - BK-280 RAW Ma'lumotlar")
-    # Gemotologiya oynasi kabi — ekran ish maydoni markazida, katta
+    # Gematologiya oynasi kabi — ekran ish maydoni markazida, katta
     try:
         from hematology_window import _center_on_work_area
         _center_on_work_area(window, 1800, 900)
@@ -611,7 +611,7 @@ def open_window(parent=None, on_import_callback=None):
     rtree.tag_configure("pending",    foreground="#b36b00",
                                       font=("Arial", 9, "italic"))
     ptree.tag_configure("pending_patient", foreground="#b36b00")
-    # Gemotologiya oynasidagi kabi: ogohlantirishi bor bemor ro'yxatda rangli
+    # Gematologiya oynasidagi kabi: ogohlantirishi bor bemor ro'yxatda rangli
     ptree.tag_configure("crit_patient", background="#ffcccc", foreground="#a00000")
     ptree.tag_configure("crit_patient_low", background="#cce0ff", foreground="#0033aa")
     # Ismi analizatorda emas, barkod orqali LIS bazasidan topilgan bemor
@@ -1018,7 +1018,7 @@ def open_window(parent=None, on_import_callback=None):
 
         2026-09-29 gacha faqat 'critical' daraja belgilanardi — 'warn' (masalan
         Kreatinin 1010) ro'yxatda ko'rinmasdi va signal bermasdi. Egasi talabi:
-        gemotologiya kabi — chegaradan chiqqan HAR QANDAY natija signal beradi.
+        gematologiya kabi — chegaradan chiqqan HAR QANDAY natija signal beradi.
         """
         if critical_alert is None:
             return

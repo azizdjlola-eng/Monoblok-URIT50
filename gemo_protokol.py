@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Gemotologiya analizatorlari uchun UNIVERSAL ulanish va parse moduli.
+Gematologiya analizatorlari uchun UNIVERSAL ulanish va parse moduli.
 
 O'zbekistonda uchraydigan brendlar: Mindray (BC-20s/30s/5150/6800), Genrui (KT-6300/6610/8000),
 Edan (H30 Pro/H60), Dymind (DH-36/DF-50), Zybio (Z3/Z50), URIT (3000Plus/5160), Dirui (BCC),
@@ -250,7 +250,7 @@ PROFILES = {
     "hl7_generic": {
         "name": "Boshqa (HL7 ORU^R01, MLLP)",
         "connection_type": "tcp_server", "protocol": "hl7", "port": 5100, "worklist": True,
-        "hint": "Har qanday HL7 yuboradigan gemotologiya analizatori. OBX-3 kodlari/nomlari avtomatik moslanadi.",
+        "hint": "Har qanday HL7 yuboradigan gematologiya analizatori. OBX-3 kodlari/nomlari avtomatik moslanadi.",
     },
     "astm_generic": {
         "name": "Boshqa (ASTM E1394 / LIS2-A2)",

@@ -151,7 +151,7 @@ except Exception as e:  # ImportError emas: modul ichidagi har qanday xato (Perm
     onedrive_monitor = None
     ONEDRIVE_MONITOR_AVAILABLE = False
 
-# Gemotologiya (BC-20S) natija kelishini nazorat qilish — analizator "jim"
+# Gematologiya (BC-20S) natija kelishini nazorat qilish — analizator "jim"
 # natija yubormay qo'ysa (12.09.2026 holati) ovoz + popup bilan ogohlantiradi
 try:
     import gemo_monitor
@@ -3966,7 +3966,7 @@ def _create_blood_group_table(doc, raw_value):
 
 # Umumiy qon tahlili blankasi qatorlari — endi SOZLANADI (gemo_blanka.py):
 # nomlar, tartib, ko'rinish (auto/doim/natija bo'lsa/yashirin), qo'shimcha parametrlar,
-# gistogramma. Tizim Sozlamalari → 🔵 Gemotologiya → «🧾 Blanka ko'rinishi».
+# gistogramma. Tizim Sozlamalari → 🔵 Gematologiya → «🧾 Blanka ko'rinishi».
 # Quyidagi nomlar — standart qiymatlar (eski kod bilan moslik uchun).
 import gemo_blanka as _gb
 import siydik_blanka as _sb   # siydik blankasi + qo'lda (test poloska) kiritish sozlamasi
@@ -4039,7 +4039,7 @@ def _get_value_color_for_norma(val_str, norma_str, is_yassi_epitiliy=False):
     return None  # qora
 
 def _hema_analyzer_label() -> str:
-    """Blanka uchun gemotologiya analizatori nomi (sozlamadan). Standart: Mindray BC-20S."""
+    """Blanka uchun gematologiya analizatori nomi (sozlamadan). Standart: Mindray BC-20S."""
     try:
         cfg = get_analyzer("gemotologiya")
         model = cfg.get("model") or "mindray_bc20s"
@@ -8761,1072 +8761,6 @@ def create_blanks_for_order(order_id: int, test_results: dict = None, file_exist
         traceback.print_exc()
         return []
 
-# [17] generate_unified_blank() - Yangi funksiya: test_results jadvalidan natijalarni o'qib blanka yaratish
-def generate_unified_blank(order_id):
-    """
-    Order ID asosida yagona unified blanka yaratish
-    test_results jadvalidan natijalarni o'qib, turli test turlarini qo'llab-quvvatlaydi
-    """
-    try:
-        conn = db_conn()
-        if not conn:
-            return None
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT o.id as order_id,
-                   o.bemor_id,
-                   o.sana_vaqt,
-                   o.sample_id,
-                   o.emizikli,
-                   o.cycle_day,
-                   o.cycle_note,
-                   o.menopauza,
-                   o.homiladorlik_hafta,
-                   o.gormon_dori,
-                   o.klinik_izoh,
-                   b.fish as patient_name,
-                   b.yosh as age,
-                   b.jins as gender,
-                   b.tugilgan_sana,
-                   b.telefon,
-                   b.shifokor,
-                   b.kod_yollanma,
-                   b.natija_kodi
-            FROM orders o
-            LEFT JOIN bemorlar b ON o.bemor_id = b.id
-            WHERE o.id = %s OR o.sample_id = %s
-            LIMIT 1
-        """, (order_id, order_id))
-        order_info = cursor.fetchone()
-        if not order_info:
-            cursor.close()
-            conn.close()
-            return None
-        order_info['fish'] = order_info.get('patient_name', '')
-        order_info['yosh'] = order_info.get('age', '')
-        order_info['jins'] = order_info.get('gender', '')
-        cursor.execute("""
-            SELECT tr.*, tn.guruh, tn.type as test_type_from_norma, tn.standard_blank_path,
-                   tr.filled_template_path
-            FROM test_results tr
-            LEFT JOIN tahlillar_norma tn ON tr.test_name = tn.tahlil_nomi
-            WHERE tr.order_id = %s
-            ORDER BY tn.guruh, tr.test_name
-        """, (str(order_id),))
-        results_raw = cursor.fetchall()
-        cursor.close()
-        conn.close()
-
-        # ── DEDUPLICATION: bir xil test_name bo'lsa, natijali versiyasi qolsin ──
-        seen_names = {}
-        for r in results_raw:
-            name = (r.get('test_name') or '').strip()
-            if not name:
-                continue
-            has_data = bool(r.get('result_data') and r.get('result_data') not in ('{}', ''))
-            if name not in seen_names:
-                seen_names[name] = r
-            else:
-                existing = seen_names[name]
-                existing_has_data = bool(existing.get('result_data') and existing.get('result_data') not in ('{}', ''))
-                if has_data and not existing_has_data:
-                    seen_names[name] = r
-        results = list(seen_names.values())
-
-        config = load_blanka_config()
-        template_path = config.get('blanka_ustuni_path', '')
-        if not template_path or not os.path.exists(template_path):
-            doc = Document()
-        else:
-            doc = Document(template_path)
-        _set_document_default_font(doc)  # Cambria/Calibri o'rniga faqat Times New Roman embed bo'lsin
-        insert_blanka_ustuni_header(doc, order_info)
-
-        # KLINIK MA'LUMOTLAR — blankada qizil katak (menstrual sikl, emizikli, menopauza, homiladorlik, gormon dori)
-        _emizikli_g = order_info.get('emizikli', 0) or 0
-        _cycle_day_g = order_info.get('cycle_day', '') or ''
-        _cycle_note_g = (order_info.get('cycle_note', '') or '').strip()
-        _menopauza_g = order_info.get('menopauza', 0) or 0
-        _homiladorlik_hafta_g = order_info.get('homiladorlik_hafta', None)
-        _gormon_dori_g = (order_info.get('gormon_dori', '') or '').strip()
-        _cn_g_lower = _cycle_note_g.lower()
-        _is_emi_g = _emizikli_g == 1 or ('emizikli' in _cn_g_lower and 'emas' not in _cn_g_lower)
-
-        # Klinik ma'lumotlar qatorlarini yig'ish
-        _clinical_g = []
-        if _cycle_day_g:
-            _clinical_g.append(f"Menstrual siklning {_cycle_day_g}-kuni")
-        if _menopauza_g == 1:
-            _clinical_g.append("Menopauza")
-        if _homiladorlik_hafta_g:
-            try:
-                _hg = int(_homiladorlik_hafta_g)
-                if _hg <= 12: _trg = "1-trimestr"
-                elif _hg <= 27: _trg = "2-trimestr"
-                else: _trg = "3-trimestr"
-                _clinical_g.append(f"Homilador ({_hg}-hafta, {_trg})")
-            except (ValueError, TypeError):
-                pass
-        if _is_emi_g:
-            _clinical_g.append("Emizikli")
-        if _gormon_dori_g:
-            _clinical_g.append(f"Gormon dori: {_gormon_dori_g}")
-
-        if _clinical_g:
-            _num_cols_g = min(len(_clinical_g), 3)
-            _it = doc.add_table(rows=1, cols=_num_cols_g)
-            _it.style = 'Table Grid'
-            _it.alignment = WD_TABLE_ALIGNMENT.CENTER
-            _cw = {1: [19.0], 2: [9.5, 9.5], 3: [6.5, 6.5, 6.0]}
-            _apply_table_widths(_it, _cw.get(_num_cols_g, [6.5]*_num_cols_g))
-            if len(_clinical_g) <= 3:
-                _disp_g = _clinical_g
-            else:
-                _disp_g = _clinical_g[:2] + [", ".join(_clinical_g[2:])]
-            for _ci2, _ctxt2 in enumerate(_disp_g):
-                if _ci2 >= _num_cols_g:
-                    break
-                _cc = _it.rows[0].cells[_ci2]
-                _pp = _cc.paragraphs[0]
-                _pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(_pp, 1, 1, line_spacing=1)
-                if _ctxt2:
-                    _rn = _pp.add_run(_ctxt2)
-                    _rn.font.name = "Times New Roman"
-                    try:
-                        _rn._element.rPr.rFonts.set(qn('w:eastAsia'), "Times New Roman")
-                    except Exception:
-                        pass
-                    _rn.font.size = Pt(10)
-                    _rn.font.bold = True
-                    _rn.font.color.rgb = RGBColor(0xFF, 0x00, 0x00)
-
-        # ============================================================
-        # 1-QADAM: Har bir test uchun eng to'g'ri shablon faylini topish
-        # Ustuvorlik tartibi:
-        #   1) filled_template_path (foydalanuvchi to'ldirgan fayl)
-        #   2) standard_blank_path  (tahlillar_norma jadvalidagi yo'l)
-        #   3) STANDART_SHABLON_MAPPING (kod ichidagi lug'at)
-        # ============================================================
-        
-        # standard_templates_to_add: test_name -> to'ldirilgan yoki bo'sh shablon yo'li
-        standard_templates_to_add = {}
-        
-        for r in results:
-            test_name = (r.get('test_name') or '').strip()
-            if not test_name:
-                continue
-            # Hematologiya CBC uchun shablon ishlatilmaydi — create_hematology_cbc_table_in_doc ishlatiladi
-            if _is_hematology_cbc_test(test_name):
-                continue
-            
-            best_path = None
-            
-            # Bosqich 1: filled_template_path (foydalanuvchi to'ldirgan)
-            fp = (r.get('filled_template_path') or '').strip()
-            if fp and os.path.exists(fp):
-                best_path = fp
-            
-            # Bosqich 2: standard_blank_path (tahlillar_norma jadvalidan)
-            if not best_path:
-                sp = (r.get('standard_blank_path') or '').strip()
-                if sp and os.path.exists(sp):
-                    best_path = sp
-            
-            # Bosqich 3: STANDART_SHABLON_MAPPING lug'atidan
-            if not best_path:
-                found_path, _ = get_standard_blank_template_for_test(test_name)
-                if found_path and os.path.exists(found_path):
-                    best_path = found_path
-            
-            if best_path:
-                standard_templates_to_add[test_name] = best_path
-        
-        # ============================================================
-        # 2-QADAM: Topilgan shablonlardan FAQAT jadvallarni blankaga qo'shish
-        # ============================================================
-        
-        for test_name, template_path_for_test in standard_templates_to_add.items():
-            doc.add_paragraph()
-            # extract_tables_from_docx funksiyasi orqali jadvallarni ko'chirish
-            success = extract_tables_from_docx(
-                source_path=template_path_for_test,
-                target_doc=doc,
-                section_title=test_name.upper(),  # "GINEKOLOGIK SURTMA"
-                order_info=order_info
-            )
-            if not success:
-                print(f"[OGOHLANTIRISH] {test_name} uchun jadval qo'shilmadi")
-        
-        # ============================================================
-        # 3-QADAM: Standart shabloni bor testlarni remaining results dan olib tashlash
-        # (ular quyida "Ekspress" yoki boshqa guruh sifatida qayta ko'rinmasligi uchun)
-        # ============================================================
-        
-        results_without_template = [
-            r for r in results
-            if (r.get('test_name') or '').strip() not in standard_templates_to_add
-        ]
-        # test_name -> tahlil_id xaritasi (norma olish uchun)
-        name_to_tahlil_id = {}
-        try:
-            conn2 = db_conn()
-            if conn2:
-                cur2 = conn2.cursor(dictionary=True)
-                cur2.execute("SELECT tahlil_id, COALESCE(oi.nomi, t.nomi) as nomi FROM order_items oi LEFT JOIN tahlillar t ON oi.tahlil_id = t.id WHERE oi.order_id = %s", (str(order_id),))
-                for row in cur2.fetchall():
-                    n = (row.get('nomi') or '').strip()
-                    if n:
-                        name_to_tahlil_id[n] = row.get('tahlil_id')
-                cur2.close()
-                conn2.close()
-        except Exception:
-            pass
-        
-        # Umumiy qon tahlili (BC-20S) — avval to'liq test, yo'q bo'lsa parametrlarni agregatsiya
-        hema_done = False
-        for r in results_without_template:
-            test_name = (r.get('test_name') or '').strip()
-            result_data = r.get('result_data') or '{}'
-            if _is_hematology_cbc_test(test_name):
-                try:
-                    rd = json.loads(result_data) if isinstance(result_data, str) and result_data.strip().startswith('{') else (result_data if isinstance(result_data, dict) else {})
-                    vals = {k: v for k, v in (rd or {}).items() if k not in ('type', 'source', 'sid', 'sno', 'result')}
-                    if vals:
-                        create_hematology_cbc_table_in_doc(doc, result_data, order_info)
-                        hema_done = True
-                        results_without_template = [x for x in results_without_template if (x.get('test_name') or '').strip() != test_name]
-                        # CBC dan keyin qondan mazok morfologiyasini qo'shish
-                        for _mr in results_without_template:
-                            _mn = (_mr.get('test_name') or '').strip().lower()
-                            if 'qondan' in _mn and 'mazok' in _mn:
-                                _md = (_mr.get('result_data') or '').strip()
-                                if _md and _md not in ('{}', 'None'):
-                                    create_qondan_mazok_table_in_doc(doc, _md, order_info)
-                                    results_without_template = [x for x in results_without_template
-                                                                if not ('qondan' in (x.get('test_name') or '').lower()
-                                                                        and 'mazok' in (x.get('test_name') or '').lower())]
-                                break
-                        break
-                except Exception:
-                    pass
-        
-        if not hema_done:
-            HEMA_PARAM_NAMES = set(_gb.barcha_kodlar())
-            hema_aggregated = {}
-            hema_sample_id = None
-            for r in results_without_template:
-                tn = (r.get('test_name') or '').strip()
-                if tn in HEMA_PARAM_NAMES:
-                    rd = r.get('result_data') or '{}'
-                    try:
-                        data = json.loads(rd) if isinstance(rd, str) and rd.strip().startswith('{') else (rd if isinstance(rd, dict) else {})
-                    except Exception:
-                        data = {}
-                    val = data.get('result') or data.get('actual_value') or data.get(tn)
-                    if val is not None:
-                        hema_aggregated[tn] = str(val).strip()
-                    if not hema_sample_id:
-                        hema_sample_id = data.get('sample_id') or data.get('sid') or order_info.get('sample_id')
-            
-            if hema_aggregated:
-                merged_hema = {
-                    'source': 'BC-20S', 'sid': hema_sample_id,
-                    'type': 'hematology_cbc', **hema_aggregated
-                }
-                create_hematology_cbc_table_in_doc(doc, merged_hema, order_info)
-                results_without_template = [x for x in results_without_template if (x.get('test_name') or '').strip() not in hema_aggregated]
-                # Aggregatsiyadan keyin ham qondan mazok tekshirish
-                for _mr in results_without_template:
-                    _mn = (_mr.get('test_name') or '').strip().lower()
-                    if 'qondan' in _mn and 'mazok' in _mn:
-                        _md = (_mr.get('result_data') or '').strip()
-                        if _md and _md not in ('{}', 'None'):
-                            create_qondan_mazok_table_in_doc(doc, _md, order_info)
-                            results_without_template = [x for x in results_without_template
-                                                        if not ('qondan' in (x.get('test_name') or '').lower()
-                                                                and 'mazok' in (x.get('test_name') or '').lower())]
-                        break
-
-        # Siydikning umumiy tahlili (URIT-50) — group_order loopida URINE guruhi sifatida ko'rsatiladi
-
-        # HbA1c — o'z bo'limida (natijasi son bo'lsa)
-        _hb_r = [r for r in results_without_template if _is_hba1c_test((r.get('test_name') or '').strip())
-                 and _hb.qiymat(_format_result_value(r.get('result_data'))) is not None]
-        for r in _hb_r:
-            _hb_nom = (r.get('test_name') or '').strip()
-            create_hba1c_table_in_doc(doc, r.get('result_data'), order_info, _hb_nom,
-                                      name_to_tahlil_id.get(_hb_nom))
-        results_without_template = [r for r in results_without_template if r not in _hb_r]
-
-        # Maxsus jadval dialoglari uchun Word generatsiyasi
-        _SPECIAL_KEYS = [
-            'ginekolog', 'surtma', 'mazok', 'urologik', 'mujskoy', 'erkaklar',
-            'brutsellez', 'brusellez', 'heddelson', 'xeddelson', 'rayta',
-            'najas', 'pepsinogen', 'nechiporenko', 'nicheporenko',
-            'zimnitskiy', 'spermogramma', 'torch', 'qondan',
-        ]
-        _peps_shown_results = False
-        for r in results_without_template:
-            test_name = (r.get('test_name') or '').strip()
-            result_data = r.get('result_data') or '{}'
-            test_name_lower = test_name.lower()
-
-            if not any(k in test_name_lower for k in _SPECIAL_KEYS):
-                continue
-
-            has_data = result_data and result_data.strip() not in ('{}', '', 'None')
-
-            if any(k in test_name_lower for k in ['urologik', 'mujskoy', 'erkaklar']):
-                if has_data:
-                    create_urologik_table_in_doc(doc, result_data, order_info)
-            elif 'qondan' in test_name_lower and 'mazok' in test_name_lower:
-                if has_data:
-                    create_qondan_mazok_table_in_doc(doc, result_data, order_info)
-            elif any(k in test_name_lower for k in ['ginekolog', 'surtma', 'mazok']):
-                if has_data:
-                    create_ginekologik_table_in_doc(doc, result_data, order_info)
-            elif any(k in test_name_lower for k in ['brutsellez', 'brusellez', 'heddelson', 'xeddelson', 'rayta']):
-                if has_data:
-                    create_brusellez_table_in_doc(doc, result_data, order_info)
-            elif 'najas' in test_name_lower:
-                if has_data:
-                    create_najas_table_in_doc(doc, result_data, order_info)
-            elif 'pepsinogen' in test_name_lower:
-                if has_data and not _peps_shown_results:
-                    create_pepsinogen_table_in_doc(doc, result_data, order_info)
-                    _peps_shown_results = True
-            elif any(k in test_name_lower for k in ['nechiporenko', 'nicheporenko']):
-                if has_data:
-                    create_nechiporenko_table_in_doc(doc, result_data, order_info)
-            elif 'zimnitskiy' in test_name_lower:
-                if has_data:
-                    create_zimnitskiy_table_in_doc(doc, result_data, order_info)
-            elif 'spermogramma' in test_name_lower:
-                if has_data:
-                    create_spermogramma_table_in_doc(doc, result_data, order_info)
-            elif 'torch' in test_name_lower:
-                if has_data:
-                    create_torch_table_in_doc(doc, result_data, order_info)
-            elif _is_gtt_test(test_name_lower):
-                if has_data:
-                    create_gtt_table_in_doc(doc, result_data, order_info)
-        
-        # Qolgan results dan EXPRESS va boshqa guruhlarni ko'rsatish
-        pos_neg = [r for r in results_without_template if r.get('test_type') == 'positive_negative' or r.get('test_type_from_norma') in ('positive_negative', 'express') or 'ekspress' in (r.get('test_name') or '').lower()]
-        if pos_neg:
-            heading = doc.add_paragraph()
-            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            _set_para_spacing(heading, 0, 0, line_spacing=1.0)
-            _add_run_tnr(heading, "EKSPRESS TESTLAR NATIJALARI", 14, bold=True,
-                         color_rgb=_group_title_rgb())
-            table = doc.add_table(rows=1, cols=4)
-            table.style = 'Table Grid'
-            table.alignment = WD_TABLE_ALIGNMENT.CENTER
-            _apply_table_widths(table, [1.5, 9.0, 4.5, 4.0])
-            HEADER_COLOR = TABLE_HEADER_HEX
-            for cell, hdr in zip(table.rows[0].cells, ["№", "Tahlil nomi", "Natija", "Norma"]):
-                _set_cell_shading(cell, HEADER_COLOR)
-                ph = cell.paragraphs[0]
-                ph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(ph, 0, 0, line_spacing=1)
-                _add_run_tnr(ph, hdr, 11, bold=True)
-            jins = order_info.get('jins', '') or ''
-            yosh_raw = order_info.get('yosh') or order_info.get('age')
-            try:
-                yosh_int = int(yosh_raw) if yosh_raw else None
-            except Exception:
-                yosh_int = None
-            emizikli_flag = order_info.get('emizikli', 0) if order_info else 0
-            cycle_note_g = (order_info.get('cycle_note', '') or '').strip()
-            menopauza_flag = order_info.get('menopauza', 0) if order_info else 0
-            homiladorlik_hafta_val = order_info.get('homiladorlik_hafta', None) if order_info else None
-            for i, r in enumerate(pos_neg, 1):
-                row = table.add_row()
-                _keep_row_together(row)
-                natija_val = _format_result_value(r.get('result_data', '{}'))
-                tn = (r.get('test_name') or 'N/A').strip()
-                tid = name_to_tahlil_id.get(tn)
-                norma_info = get_test_norma(tn, jins, "EXPRESS", yosh_int, tahlil_id=tid,
-                                           emizikli=emizikli_flag, cycle_note=cycle_note_g,
-                                           menopauza=menopauza_flag, homiladorlik_hafta=homiladorlik_hafta_val)
-                norma_text = norma_info.get('norma', '-')
-                bold_hints_e = norma_info.get('bold_hints', [])
-                cells_r = row.cells
-                p_num = cells_r[0].paragraphs[0]
-                p_num.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p_num, 0, 0, line_spacing=1)
-                _add_run_tnr(p_num, str(i), 11)
-                p_name = cells_r[1].paragraphs[0]
-                p_name.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                _set_para_spacing(p_name, 0, 0, line_spacing=1)
-                _add_run_tnr(p_name, tn or 'N/A', 11, bold=True)
-                p_res = cells_r[2].paragraphs[0]
-                p_res.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p_res, 0, 0, line_spacing=1)
-                _add_run_tnr(p_res, natija_val or '-', 11, bold=True)
-                p_norma = cells_r[3].paragraphs[0]
-                p_norma.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p_norma, 0, 0, line_spacing=1)
-                _add_multiline_norma(p_norma, norma_text or '-', 11, bold_hints=bold_hints_e,
-                                     patient_jins=jins, result_value=natija_val)
-            doc.add_paragraph()
-        blood = [r for r in results_without_template if r.get('test_type') == 'blood_group' or r.get('test_type_from_norma') == 'blood_group'
-                 or any(k in (r.get('test_name') or '').lower() for k in ['qon guruhi', 'rezus'])]
-        if blood:
-            _create_blood_group_table(doc, blood[0].get('result_data', '{}'))
-            doc.add_paragraph()
-
-        # Qolgan testlar: GEM, BIO, URINE (siydik, umumiy qon, bioximik) — 4 ustunli jadval
-        handled = set()
-        for r in (pos_neg or []) + (blood or []):
-            handled.add((r.get('test_name') or '').strip())
-        _ALL_SPECIAL_KEYS = [
-            'ginekolog', 'surtma', 'mazok', 'urologik', 'mujskoy', 'erkaklar',
-            'brutsellez', 'brusellez', 'heddelson', 'xeddelson', 'rayta',
-            'najas', 'pepsinogen', 'nechiporenko', 'nicheporenko',
-            'zimnitskiy', 'spermogramma', 'torch',
-        ]
-        for r in results_without_template:
-            tn = (r.get('test_name') or '').strip()
-            if any(k in tn.lower() for k in _ALL_SPECIAL_KEYS):
-                handled.add(tn)
-            if _is_hematology_cbc_test(tn):
-                handled.add(tn)
-        remaining = [r for r in results_without_template if (r.get('test_name') or '').strip() not in handled]
-        if remaining:
-            # Guruh bo'yicha: GEMATOLOGIK, BIOXIMIK, KOAGULOGRAMMA, IFA, BOSHQA, SIYDIK
-            group_order = [
-                ("GEM",   ""),
-                ("BIO",   "QONNING BIOKIMYOVIY TAHLILI"),
-                ("OTHER", "BOSHQA TESTLAR"),
-                ("IFA",   "IMMUNOFERMENT ANALIZLAR"),
-                ("COAG",  "KOAGULOGRAMMA"),
-                ("URINE", "UMUMIY SIYDIK TAHLILI"),
-            ]
-            jins = order_info.get('jins', '') or ''
-            yosh_raw = order_info.get('yosh') or order_info.get('age')
-            try:
-                yosh_int = int(yosh_raw) if yosh_raw else None
-            except Exception:
-                yosh_int = None
-
-            def _r_matches_group(r, guruh_code):
-                tn = (r.get('test_name') or '').strip()
-                r_guruh = (r.get('guruh') or '').strip().upper()
-                tn_upper = tn.upper()
-                if r_guruh == guruh_code:
-                    return True
-                if guruh_code == "GEM" and any(kw in tn_upper for kw in ['QON', 'GEMOTOLOG', 'GEMATOLOG', 'ERITROTSIT', 'LEYKOTSIT', 'GEMOGLOBIN', 'ESR']):
-                    return 'qon guruhi' not in tn.lower() and 'rezus' not in tn.lower()
-                if guruh_code == "BIO" and any(kw in tn_upper for kw in ['GLYUKOZA', 'KREATININ', 'MOCHEVINA', 'ALT', 'AST', 'BILIRUBIN', 'KALSIY', 'MAGNIY', 'BIOKIMYOVIY']):
-                    return True
-                if guruh_code == "URINE" and any(kw in tn_upper for kw in ['SIYDIK', 'URINE']):
-                    return 'siydik kislota' not in tn.lower()
-                if guruh_code == "IFA" and any(kw in tn_upper for kw in ['IFA', 'ИФА', 'GARMON', 'TTG', 'T4', 'T3', 'PROLAKTIN', 'FSH', 'FSG', 'LH', 'LG', 'GEPATIT', 'HBSAG', 'HCV', 'HDV', 'VITAMIN', 'FERITIN', 'ESTRADIOL', 'PROGESTERON', 'TESTOSTERON', 'INSULIN', 'HCG']):
-                    return True
-                if guruh_code == "COAG" and any(kw in tn_upper for kw in ['KOAGUL', 'ПРОТРОМБИН', 'PROTROMBIN', 'FIBRINOGEN', 'ACHTV', 'ТРОМБИН', 'TROMBINO', 'MNO', 'PTI', 'PT/']):
-                    return True
-                if guruh_code == "OTHER":
-                    return True
-                return False
-
-            def _add_result_row(table, test_name, result_data, guruh_code):
-                """test_name va result_data asosida jadvalga qator qo'shish."""
-                tn_lower = test_name.lower()
-
-                # KOAGULOGRAMMA to'liq — JSON bo'lsa kengaytirish, aks holda header
-                if 'koagulogramma' in tn_lower and ("to'liq" in tn_lower or 'toliq' in tn_lower):
-                    koag2_expanded = False
-                    if isinstance(result_data, str) and result_data.strip().startswith('{'):
-                        try:
-                            kd2 = json.loads(result_data)
-                            if isinstance(kd2, dict) and any(k in kd2 for k in ['pt_sek', 'tt', 'achtv', 'fibrinogen']):
-                                hrow2 = table.add_row()
-                                _keep_row_together(hrow2)
-                                hm2 = hrow2.cells[0].merge(hrow2.cells[3])
-                                _set_cell_shading(hm2, TABLE_HEADER_HEX)
-                                hp2 = hm2.paragraphs[0]
-                                hp2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                _set_para_spacing(hp2, 0, 0, line_spacing=1)
-                                _add_run_tnr(hp2, test_name, 11, bold=True)
-                                # Koagulogramma sub-norma bazadan olish
-                                _koag_norma = {
-                                    "pt_sek":      ("13 \u2013 15",      "sek"),
-                                    "pt_kviku":    ("70.0 \u2013 100.0", "%"),
-                                    "pt_mno":      ("0.90 \u2013 1.15",  "INR"),
-                                    "tt":          ("11 \u2013 18",      "sek"),
-                                    "achtv":       ("25 \u2013 40",      "sek"),
-                                    "fibrinogen":  ("2.0 \u2013 4.0",    "g/l"),
-                                }
-                                try:
-                                    _kn_conn = db_conn()
-                                    if _kn_conn:
-                                        _kn_cur = _kn_conn.cursor(dictionary=True)
-                                        _kn_cur.execute(
-                                            "SELECT result_template FROM tahlillar_norma WHERE tahlil_nomi = %s LIMIT 1",
-                                            (test_name,)
-                                        )
-                                        _kn_row = _kn_cur.fetchone()
-                                        _kn_cur.close(); _kn_conn.close()
-                                        if _kn_row and _kn_row.get('result_template'):
-                                            _kn_tmpl = json.loads(_kn_row['result_template'])
-                                            for _kc in _kn_tmpl.get('components', []):
-                                                _kck = _kc.get('key', '')
-                                                _kcn = (_kc.get('norma') or '').strip()
-                                                _kcu = (_kc.get('unit') or '').strip()
-                                                if _kck in _koag_norma and _kcn:
-                                                    _koag_norma[_kck] = (_kcn, _kcu or _koag_norma[_kck][1])
-                                except Exception:
-                                    pass
-                                _koag2_rows = [
-                                    ("PT sekundalarda",          kd2.get('pt_sek'),     _koag_norma['pt_sek'][0],     _koag_norma['pt_sek'][1]),
-                                    ("PT bo'yicha Kviku (%)",    kd2.get('pt_kviku'),   _koag_norma['pt_kviku'][0],   _koag_norma['pt_kviku'][1]),
-                                    ("MNO / INR",               kd2.get('pt_mno'),     _koag_norma['pt_mno'][0],     _koag_norma['pt_mno'][1]),
-                                    ("Trombin vaqti (TT)", kd2.get('tt'),         _koag_norma['tt'][0],         _koag_norma['tt'][1]),
-                                    ("ACHTV",                    kd2.get('achtv'),      _koag_norma['achtv'][0],      _koag_norma['achtv'][1]),
-                                    ("Fibrinogen",               kd2.get('fibrinogen'), _koag_norma['fibrinogen'][0], _koag_norma['fibrinogen'][1]),
-                                ]
-                                for sn, sv, snr, su in _koag2_rows:
-                                    if sv is None:
-                                        continue
-                                    kr2 = table.add_row()
-                                    _keep_row_together(kr2)
-                                    kc2 = kr2.cells
-                                    for ci, (al, txt) in enumerate([(WD_ALIGN_PARAGRAPH.LEFT, sn if ci == 0 else ""),
-                                                                     (WD_ALIGN_PARAGRAPH.CENTER, str(sv) if ci == 1 else ""),
-                                                                     (WD_ALIGN_PARAGRAPH.CENTER, ""),
-                                                                     (WD_ALIGN_PARAGRAPH.CENTER, su if ci == 3 else "")]):
-                                        _set_para_spacing(kc2[ci].paragraphs[0], 0, 0, line_spacing=1)
-                                    p2k0 = kc2[0].paragraphs[0]; p2k0.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                                    _add_run_tnr(p2k0, sn, 11, bold=True)
-                                    p2k1 = kc2[1].paragraphs[0]; p2k1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                    _add_run_tnr(p2k1, str(sv), 11, bold=True)
-                                    p2k2 = kc2[2].paragraphs[0]; p2k2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                    _panel_norma_yoz(p2k2, snr, 11, _bemor_norma_konteksti(order_info))
-                                    p2k3 = kc2[3].paragraphs[0]; p2k3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                    _add_run_tnr(p2k3, su, 11)
-                                koag2_expanded = True
-                        except Exception:
-                            pass
-                    if not koag2_expanded:
-                        row = table.add_row()
-                        _keep_row_together(row)
-                        merged = row.cells[0].merge(row.cells[3])
-                        _set_cell_shading(merged, TABLE_HEADER_HEX)
-                        ph = merged.paragraphs[0]
-                        ph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        _set_para_spacing(ph, 0, 0, line_spacing=1)
-                        _add_run_tnr(ph, test_name, 11, bold=True)
-                    return
-
-                # REVMOPROBA to'liq — JSON yoki matn formatidan 3 qatorga kengaytirish (RF, CRP, ASLO)
-                if 'revmoproba' in tn_lower and ("to'liq" in tn_lower or 'toliq' in tn_lower):
-                    revmo_expanded = False
-                    kd_rm = None
-                    if isinstance(result_data, str):
-                        _rd_s = result_data.strip()
-                        if _rd_s.startswith('{'):
-                            try:
-                                kd_rm = json.loads(_rd_s)
-                            except Exception:
-                                kd_rm = None
-                        if not kd_rm:
-                            # "rf: 2.86, crp: 10.24, aslo: 362.90" matn formatini parse qilish
-                            _parsed = {}
-                            for _part in re.split(r',\s*', _rd_s):
-                                _m = re.match(r'(\w+)\s*:\s*(.+)', _part.strip())
-                                if _m:
-                                    _parsed[_m.group(1).lower()] = _m.group(2).strip()
-                            if any(k in _parsed for k in ['rf', 'crp', 'aslo']):
-                                kd_rm = _parsed
-                    if isinstance(kd_rm, dict) and any(k in kd_rm for k in ['rf', 'crp', 'aslo']):
-                        try:
-                            # Sub-norma bazadan olish (hardcoded fallback)
-                            _rm_norma = {
-                                "rf":   ("<14",  "ME/ml"),
-                                "crp":  ("<5",   "mg/l"),
-                                "aslo": ("<200", "ME/ml"),
-                            }
-                            try:
-                                _rm_conn = db_conn()
-                                if _rm_conn:
-                                    _rm_cur = _rm_conn.cursor(dictionary=True)
-                                    _rm_cur.execute(
-                                        "SELECT result_template FROM tahlillar_norma WHERE tahlil_nomi = %s LIMIT 1",
-                                        (test_name,)
-                                    )
-                                    _rm_row = _rm_cur.fetchone()
-                                    _rm_cur.close(); _rm_conn.close()
-                                    if _rm_row and _rm_row.get('result_template'):
-                                        _rm_tmpl = json.loads(_rm_row['result_template'])
-                                        for _rc in _rm_tmpl.get('components', []):
-                                            _rck = _rc.get('key', '')
-                                            _rcn = (_rc.get('norma') or '').strip()
-                                            _rcu = (_rc.get('unit') or '').strip()
-                                            if _rck in _rm_norma and _rcn:
-                                                _rm_norma[_rck] = (_rcn, _rcu or _rm_norma[_rck][1])
-                            except Exception:
-                                pass
-                            hrow_rm = table.add_row()
-                            _keep_row_together(hrow_rm)
-                            hm_rm = hrow_rm.cells[0].merge(hrow_rm.cells[3])
-                            _set_cell_shading(hm_rm, TABLE_HEADER_HEX)
-                            hp_rm = hm_rm.paragraphs[0]
-                            hp_rm.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(hp_rm, 0, 0, line_spacing=1)
-                            _add_run_tnr(hp_rm, test_name, 11, bold=True)
-                            _revmo_rows = [
-                                ("RF (Revmatoid faktor)",     kd_rm.get('rf'),   _rm_norma['rf'][0],   _rm_norma['rf'][1]),
-                                ("CRP (S-reaktiv oqsil)",     kd_rm.get('crp'),  _rm_norma['crp'][0],  _rm_norma['crp'][1]),
-                                ("ASLO (Antistreptolizin-O)", kd_rm.get('aslo'), _rm_norma['aslo'][0], _rm_norma['aslo'][1]),
-                            ]
-                            for sn_rm, sv_rm, snr_rm, su_rm in _revmo_rows:
-                                if sv_rm is None:
-                                    continue
-                                kr_rm = table.add_row()
-                                _keep_row_together(kr_rm)
-                                kc_rm = kr_rm.cells
-                                p_rm0 = kc_rm[0].paragraphs[0]; p_rm0.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                                _set_para_spacing(p_rm0, 0, 0, line_spacing=1)
-                                _add_run_tnr(p_rm0, sn_rm, 11, bold=True)
-                                p_rm1 = kc_rm[1].paragraphs[0]; p_rm1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                _set_para_spacing(p_rm1, 0, 0, line_spacing=1)
-                                _add_run_tnr(p_rm1, str(sv_rm), 11, bold=True)
-                                p_rm2 = kc_rm[2].paragraphs[0]; p_rm2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                _set_para_spacing(p_rm2, 0, 0, line_spacing=1)
-                                _panel_norma_yoz(p_rm2, snr_rm, 11, _bemor_norma_konteksti(order_info))
-                                p_rm3 = kc_rm[3].paragraphs[0]; p_rm3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                _set_para_spacing(p_rm3, 0, 0, line_spacing=1)
-                                _add_run_tnr(p_rm3, su_rm, 11)
-                            revmo_expanded = True
-                        except Exception:
-                            pass
-                    if revmo_expanded:
-                        return
-
-                # Protrombin Time — ko'p komponentli natija (PT sek bor bo'lsa kengaytirish)
-                if any(k in tn_lower for k in ['protrombin', 'prothrombin', 'pt/mno', 'pti']):
-                    if isinstance(result_data, str) and result_data.strip().startswith('{'):
-                        try:
-                            rd = json.loads(result_data)
-                            if isinstance(rd, dict):
-                                pt_sek  = rd.get('pt_sek') or rd.get('pt_seconds') or rd.get('pt')
-                                kviku   = rd.get('pt_kviku') or rd.get('kviku') or rd.get('po_kviku') or rd.get('kvick')
-                                mno_val = rd.get('pt_mno') or rd.get('mno') or rd.get('inr')
-                                # pt_sek bor bo'lsa ham kengaytirish (faqat PT topshirgan bemorlar uchun)
-                                if pt_sek is not None or kviku is not None or mno_val is not None:
-                                    # Norma bazadan olish (hardcoded fallback)
-                                    _pt_norma = {
-                                        "pt_sek":   ("13 \u2013 15",      "sek"),
-                                        "pt_kviku": ("70.0 \u2013 100.0", "%"),
-                                        "pt_mno":   ("0.90 \u2013 1.15",  "INR"),
-                                    }
-                                    try:
-                                        _pt_conn = db_conn()
-                                        if _pt_conn:
-                                            _pt_cur = _pt_conn.cursor(dictionary=True)
-                                            _pt_cur.execute(
-                                                "SELECT result_template FROM tahlillar_norma WHERE tahlil_nomi = %s LIMIT 1",
-                                                (test_name,)
-                                            )
-                                            _pt_row = _pt_cur.fetchone()
-                                            _pt_cur.close(); _pt_conn.close()
-                                            if _pt_row and _pt_row.get('result_template'):
-                                                _pt_tmpl = json.loads(_pt_row['result_template'])
-                                                for _pc in _pt_tmpl.get('components', []):
-                                                    _pck = _pc.get('key', '')
-                                                    _pcn = (_pc.get('norma') or '').strip()
-                                                    _pcu = (_pc.get('unit') or '').strip()
-                                                    if _pck in _pt_norma and _pcn:
-                                                        _pt_norma[_pck] = (_pcn, _pcu or _pt_norma[_pck][1])
-                                    except Exception:
-                                        pass
-                                    for sub_name, sub_val, sub_norma, sub_unit in [
-                                        (test_name,                  pt_sek,  _pt_norma['pt_sek'][0],   _pt_norma['pt_sek'][1]),
-                                        ("PT bo\u2018yicha Kviku", kviku,   _pt_norma['pt_kviku'][0], _pt_norma['pt_kviku'][1]),
-                                        ("MNO / INR",               mno_val, _pt_norma['pt_mno'][0],   _pt_norma['pt_mno'][1]),
-                                    ]:
-                                        if sub_val is None:
-                                            continue
-                                        row = table.add_row()
-                                        _keep_row_together(row)
-                                        cells_r = row.cells
-                                        p0 = cells_r[0].paragraphs[0]
-                                        p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                                        _set_para_spacing(p0, 0, 0, line_spacing=1)
-                                        _add_run_tnr(p0, sub_name, 11, bold=True)
-                                        p1 = cells_r[1].paragraphs[0]
-                                        p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                        _set_para_spacing(p1, 0, 0, line_spacing=1)
-                                        _add_run_tnr(p1, str(sub_val), 11, bold=True)
-                                        p2 = cells_r[2].paragraphs[0]
-                                        p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                        _set_para_spacing(p2, 0, 0, line_spacing=1)
-                                        _panel_norma_yoz(p2, sub_norma, 11, _bemor_norma_konteksti(order_info))
-                                        p3 = cells_r[3].paragraphs[0]
-                                        p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                                        _set_para_spacing(p3, 0, 0, line_spacing=1)
-                                        _add_run_tnr(p3, sub_unit, 11)
-                                    return
-                        except Exception:
-                            pass
-
-                # Oddiy qator
-                natija_val = _format_result_value(result_data)
-                norma_from_win, unit_from_win, analyzer_ref3 = None, None, None
-                if isinstance(result_data, str) and result_data.strip().startswith('{'):
-                    try:
-                        rd = json.loads(result_data)
-                        if isinstance(rd, dict):
-                            src = rd.get('source', '')
-                            if src == 'BK-280':
-                                analyzer_ref3 = rd.get('analyzer_ref') or rd.get('norma') or rd.get('ref') or ''
-                            else:
-                                norma_from_win = rd.get('norma') or rd.get('norma_text')
-                            unit_from_win = rd.get('birlik') or rd.get('unit') or rd.get('o_lchov_birligi')
-                    except Exception:
-                        pass
-                _g = "TEST" if guruh_code == "OTHER" else guruh_code
-                tid = name_to_tahlil_id.get(test_name)
-                emizikli_flag = order_info.get('emizikli', 0) if order_info else 0
-                cycle_note_g2 = (order_info.get('cycle_note', '') or '').strip()
-                menopauza_flag = order_info.get('menopauza', 0) if order_info else 0
-                homiladorlik_hafta_val = order_info.get('homiladorlik_hafta', None) if order_info else None
-                norma_info = get_test_norma(test_name, jins, _g, yosh_int,
-                                           norma_from_window=norma_from_win, unit_from_window=unit_from_win,
-                                           tahlil_id=tid, emizikli=emizikli_flag, cycle_note=cycle_note_g2,
-                                           menopauza=menopauza_flag, homiladorlik_hafta=homiladorlik_hafta_val)
-                if analyzer_ref3 and norma_info.get('min') is None and norma_info.get('max') is None:
-                    try:
-                        import re as _re4
-                        _ns4 = _re4.findall(r'[\d.]+', str(analyzer_ref3).split('\n')[0])
-                        if len(_ns4) >= 2:
-                            norma_info['min'] = float(_ns4[0])
-                            norma_info['max'] = float(_ns4[1])
-                    except Exception:
-                        pass
-                norma_text = norma_info.get('norma', '-')
-                unit_text  = norma_info.get('unit', '')
-                bold_hints_g = norma_info.get('bold_hints', [])
-                row = table.add_row()
-                _keep_row_together(row)
-                cells_r = row.cells
-                p0 = cells_r[0].paragraphs[0]
-                p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                _set_para_spacing(p0, 0, 0, line_spacing=1)
-                _add_run_tnr(p0, test_name, 11, bold=True)
-                _ru_lip = _lipid_yakka_ruscha(tid) if _g == "BIO" else None
-                if _ru_lip:
-                    _add_run_tnr(p0, "\n(" + _ru_lip + ")", 9, bold=False, italic=True)
-                p1 = cells_r[1].paragraphs[0]
-                p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p1, 0, 0, line_spacing=1)
-                if natija_val and norma_text and norma_text.strip() != '-':
-                    natija_val = _round_result_to_norma(natija_val, norma_text)
-                elif natija_val and analyzer_ref3:
-                    natija_val = _round_result_to_norma(natija_val, analyzer_ref3)
-                res_color, res_arrow = _get_result_color_and_arrow(natija_val, norma_info, jins)
-                display_val = (natija_val or '-') + (res_arrow or '')
-                _add_run_tnr(p1, display_val, 11, bold=True, color_rgb=res_color)
-                p2 = cells_r[2].paragraphs[0]
-                p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p2, 0, 0, line_spacing=1)
-                _add_multiline_norma(p2, norma_text, 11, bold_hints=bold_hints_g, patient_jins=jins,
-                                     result_value=natija_val)
-                p3 = cells_r[3].paragraphs[0]
-                p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _set_para_spacing(p3, 0, 0, line_spacing=1)
-                _add_run_tnr(p3, unit_text, 11)
-
-            def _make_4col_table(doc, guruh_code):
-                table = doc.add_table(rows=1, cols=4)
-                table.style = 'Table Grid'
-                table.alignment = WD_TABLE_ALIGNMENT.CENTER
-                widths = [7.0, 3.0, 6.0, 3.0] if guruh_code == "IFA" else [7.0, 4.0, 4.0, 4.0]
-                _apply_table_widths(table, widths)
-                HEADER_COLOR = TABLE_HEADER_HEX
-                for cell, hdr in zip(table.rows[0].cells, ["Tahlil nomi", "Natija", "Norma", "O'lchov birligi"]):
-                    _set_cell_shading(cell, HEADER_COLOR)
-                    ph = cell.paragraphs[0]
-                    ph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    _set_para_spacing(ph, 0, 0, line_spacing=1)
-                    _add_run_tnr(ph, hdr, 11, bold=True)
-                return table
-
-            for guruh_code, guruh_nomi in group_order:
-                group_results = []
-                for r in remaining:
-                    tn = (r.get('test_name') or '').strip()
-                    if tn in handled:
-                        continue
-                    if _r_matches_group(r, guruh_code):
-                        group_results.append(r)
-                if not group_results:
-                    continue
-
-                if guruh_code == "BIO":
-                    bili_results   = [r for r in group_results if _is_bilirubin_test(r.get('test_name', ''))]
-                    revmo_auto_r   = [r for r in group_results if _is_revmoproba_full_auto_test(r.get('test_name', ''))]
-                    bio_only_r     = [r for r in group_results
-                                      if not _is_bilirubin_test(r.get('test_name', ''))
-                                      and not _is_revmoproba_full_auto_test(r.get('test_name', ''))]
-
-                    if bio_only_r:
-                        if guruh_nomi:
-                            heading = doc.add_paragraph()
-                            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(heading, 0, 0, line_spacing=1.0)
-                            _add_run_tnr(heading, guruh_nomi, 14, bold=True,
-                                         color_rgb=_group_title_rgb())
-                        table = _make_4col_table(doc, guruh_code)
-                        for r in bio_only_r:
-                            tn = (r.get('test_name') or 'N/A').strip()
-                            _add_result_row(table, tn, r.get('result_data') or '{}', guruh_code)
-                            handled.add(tn)
-                        doc.add_paragraph()
-
-                    # Bilirubin — alohida sektsiya
-                    if bili_results:
-                        bili_rd = {}
-                        for r in bili_results:
-                            rd_raw = r.get('result_data') or '{}'
-                            if isinstance(rd_raw, str) and rd_raw.strip().startswith('{'):
-                                try:
-                                    parsed = json.loads(rd_raw)
-                                    if isinstance(parsed, dict) and any(k in parsed for k in ['umumiy', 'bog_langan', 'erkin']):
-                                        bili_rd = parsed
-                                        break
-                                    elif isinstance(parsed, dict) and 'result' in parsed:
-                                        bili_rd = {'umumiy': parsed['result']}
-                                except Exception:
-                                    pass
-                            elif rd_raw:
-                                try:
-                                    bili_rd = {'umumiy': float(str(rd_raw).replace(',', '.'))}
-                                except Exception:
-                                    bili_rd = {'umumiy': rd_raw}
-
-                        heading_b = doc.add_paragraph()
-                        heading_b.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        _set_para_spacing(heading_b, 0, 0, line_spacing=1.0)
-                        _add_run_tnr(heading_b, "BILIRUBIN  (umumiy, bog\u2018langan, erkin)", 14, bold=True,
-                                     color_rgb=_group_title_rgb())
-
-                        # Bemorning aniq yoshini (kunlarda) hisoblash — chaqaloqlar uchun
-                        _age_days_bili = None
-                        _tugilgan = order_info.get('tugilgan_sana')
-                        _order_sana = order_info.get('sana_vaqt')
-                        if _tugilgan:
-                            try:
-                                from datetime import date as _date, datetime as _dt
-                                _ts = _tugilgan if hasattr(_tugilgan, 'year') else _dt.strptime(str(_tugilgan)[:10], '%Y-%m-%d').date()
-                                _ref = _order_sana.date() if hasattr(_order_sana, 'date') else _date.today()
-                                _age_days_bili = (_ref - _ts).days
-                            except Exception:
-                                pass
-
-                        # DB dan bilirubin sub-norma olish (result_template)
-                        _bili_norma = {
-                            "umumiy":     ("3.4 \u2013 20.5", "mkmol/l"),
-                            "bog_langan": ("0.86 \u2013 5.3",  "mkmol/l"),
-                            "erkin":      ("1.7 \u2013 17.1",  "mkmol/l"),
-                        }
-                        try:
-                            _bn_conn = db_conn()
-                            if _bn_conn:
-                                _bn_cur = _bn_conn.cursor(dictionary=True)
-                                _bn_cur.execute(
-                                    "SELECT result_template, birlik FROM tahlillar_norma WHERE tahlil_nomi LIKE %s LIMIT 1",
-                                    ('%bilirubin%',)
-                                )
-                                _bn_row = _bn_cur.fetchone()
-                                _bn_cur.close()
-                                _bn_conn.close()
-                                if _bn_row and _bn_row.get('result_template'):
-                                    _tmpl = json.loads(_bn_row['result_template'])
-                                    for _comp in _tmpl.get('components', []):
-                                        _ck  = _comp.get('key', '')
-                                        _cn  = (_comp.get('norma') or '').strip()
-                                        _cu  = (_comp.get('unit') or _bn_row.get('birlik') or 'mkmol/l').strip()
-                                        if _ck in _bili_norma and _cn:
-                                            _bili_norma[_ck] = (_cn, _cu)
-                        except Exception:
-                            pass
-
-                        # Umumiy uchun yoshga qarab norma tanlash
-                        _um_norma_raw, _um_unit = _bili_norma["umumiy"]
-                        # To'liq norma — bolaga o'z qatori (qalin) + kattalar, kattaga oddiy (2026-12-18)
-                        _bemor_bili = (jins, yosh_int, _age_days_bili)
-                        _um_norma = bilirubin_samarali_norma(
-                            _um_norma_raw, 'umumiy', _age_days_bili) or _um_norma_raw
-
-                        # Erkin = Umumiy - Bog'langan (avtomatik hisoblash)
-                        _um_val  = bili_rd.get('umumiy',     '')
-                        _bog_val = bili_rd.get('bog_langan', '')
-                        _erk_val = bili_rd.get('erkin',      '')
-                        if not _erk_val and _um_val != '' and _bog_val != '':
-                            try:
-                                _erk_calc = round(float(str(_um_val).replace(',', '.')) -
-                                                  float(str(_bog_val).replace(',', '.')), 3)
-                                _erk_val = str(_erk_calc)
-                                bili_rd['erkin'] = _erk_calc
-                            except Exception:
-                                pass
-
-                        _bog_norma_raw, _bog_unit = _bili_norma["bog_langan"]
-                        _bog_norma = bilirubin_samarali_norma(
-                            _bog_norma_raw, 'bog_langan', _age_days_bili) or _bog_norma_raw
-
-                        tbl_b = _make_4col_table(doc, "BIO")
-                        for _brow_name, _bkey, _bnorma, _bunit in [
-                            ("Umumiy Bilirubin",          "umumiy",     _um_norma,    _um_unit),
-                            ("Bog\u2018langan Bilirubin", "bog_langan", _bog_norma,   _bog_unit),
-                            ("Erkin Bilirubin",           "erkin",      _bili_norma["erkin"][0], _bili_norma["erkin"][1]),
-                        ]:
-                            row = tbl_b.add_row()
-                            _keep_row_together(row)
-                            _bval = str(bili_rd.get(_bkey, '')) if bili_rd.get(_bkey, '') != '' else (
-                                _erk_val if _bkey == 'erkin' else '')
-                            cr = row.cells
-                            p0 = cr[0].paragraphs[0]; p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                            _set_para_spacing(p0, 0, 0, line_spacing=1); _add_run_tnr(p0, _brow_name, 11, bold=True)
-                            p1 = cr[1].paragraphs[0]; p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(p1, 0, 0, line_spacing=1); _add_run_tnr(p1, _bval, 11, bold=True)
-                            p2 = cr[2].paragraphs[0]; p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(p2, 0, 0, line_spacing=1); _panel_norma_yoz(p2, _bnorma, 11, _bemor_bili, bilirubin=True)
-                            p3 = cr[3].paragraphs[0]; p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(p3, 0, 0, line_spacing=1); _add_run_tnr(p3, _bunit, 11)
-                        doc.add_paragraph()
-                        for r in bili_results:
-                            handled.add((r.get('test_name') or '').strip())
-
-                    # Revmoproba avtomat — alohida sektsiya
-                    if revmo_auto_r:
-                        # Container "REVMOPROBA to'liq (avtomat)" qatorini olib tashlab sub-testlarni ko'rsatish
-                        sub_r = [r for r in revmo_auto_r
-                                 if not ('revmoproba' in (r.get('test_name') or '').lower()
-                                         and not any(k in (r.get('test_name') or '').lower()
-                                                     for k in ['rf ', 'crp', 'aslo', 'antistreptolizin', 'revmatoid', 's-reaktiv']))]
-                        if not sub_r:
-                            sub_r = revmo_auto_r
-                        heading_rm = doc.add_paragraph()
-                        heading_rm.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        _set_para_spacing(heading_rm, 0, 0, line_spacing=1.0)
-                        _add_run_tnr(heading_rm, "REVMOPROBA to\u2018liq (avtomat)", 14, bold=True,
-                                     color_rgb=_group_title_rgb())
-                        tbl_rm = _make_4col_table(doc, "BIO")
-                        for r in sub_r:
-                            tn = (r.get('test_name') or 'N/A').strip()
-                            _add_result_row(tbl_rm, tn, r.get('result_data') or '{}', "BIO")
-                        doc.add_paragraph()
-                        for r in revmo_auto_r:
-                            handled.add((r.get('test_name') or '').strip())
-
-                elif guruh_code == "OTHER":
-                    # OTHER guruhidan faqat to'liq revmoproba avtomat testlarni ajratish
-                    revmo_auto_o = [r for r in group_results if _is_revmoproba_full_auto_test(r.get('test_name', ''))]
-                    other_only   = [r for r in group_results if not _is_revmoproba_full_auto_test(r.get('test_name', ''))]
-
-                    if other_only:
-                        if guruh_nomi:
-                            heading = doc.add_paragraph()
-                            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(heading, 0, 0, line_spacing=1.0)
-                            _add_run_tnr(heading, guruh_nomi, 14, bold=True,
-                                         color_rgb=_group_title_rgb())
-                        table = _make_4col_table(doc, guruh_code)
-                        for r in other_only:
-                            tn = (r.get('test_name') or 'N/A').strip()
-                            _add_result_row(table, tn, r.get('result_data') or '{}', guruh_code)
-                            handled.add(tn)
-                        doc.add_paragraph()
-
-                    if revmo_auto_o:
-                        sub_o = [r for r in revmo_auto_o
-                                 if not ('revmoproba' in (r.get('test_name') or '').lower()
-                                         and not any(k in (r.get('test_name') or '').lower()
-                                                     for k in ['rf ', 'crp', 'aslo', 'antistreptolizin', 'revmatoid', 's-reaktiv']))]
-                        if not sub_o:
-                            sub_o = revmo_auto_o
-                        heading_rmo = doc.add_paragraph()
-                        heading_rmo.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        _set_para_spacing(heading_rmo, 0, 0, line_spacing=1.0)
-                        _add_run_tnr(heading_rmo, "REVMOPROBA to\u2018liq (avtomat)", 14, bold=True,
-                                     color_rgb=_group_title_rgb())
-                        tbl_rmo = _make_4col_table(doc, "BIO")
-                        for r in sub_o:
-                            tn = (r.get('test_name') or 'N/A').strip()
-                            _add_result_row(tbl_rmo, tn, r.get('result_data') or '{}', "BIO")
-                        doc.add_paragraph()
-                        for r in revmo_auto_o:
-                            handled.add((r.get('test_name') or '').strip())
-
-                else:
-                    if guruh_code == "URINE":
-                        # URIT-50 JSON ma'lumoti bor-yo'qligini tekshirish
-                        urine_full_rd = None
-                        for _ur in group_results:
-                            _rd_raw = _ur.get('result_data') or '{}'
-                            try:
-                                _rd = json.loads(_rd_raw) if isinstance(_rd_raw, str) and _rd_raw.strip().startswith('{') else {}
-                                if _rd.get('all_analytes') or _rd.get('mikroskopiya') or _rd.get('fizik'):
-                                    urine_full_rd = _rd_raw
-                                    break
-                            except Exception:
-                                pass
-                        if guruh_nomi:
-                            heading = doc.add_paragraph()
-                            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(heading, 0, 0, line_spacing=1.0)
-                            _add_run_tnr(heading, guruh_nomi, 14, bold=True,
-                                         color_rgb=_group_title_rgb())
-                        if urine_full_rd:
-                            create_urine_full_table_in_doc(doc, urine_full_rd, order_info)
-                        else:
-                            table = _make_4col_table(doc, guruh_code)
-                            for r in group_results:
-                                tn = (r.get('test_name') or 'N/A').strip()
-                                _add_result_row(table, tn, r.get('result_data') or '{}', guruh_code)
-                            doc.add_paragraph()
-                        for r in group_results:
-                            handled.add((r.get('test_name') or '').strip())
-                    else:
-                        if guruh_nomi:
-                            heading = doc.add_paragraph()
-                            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            _set_para_spacing(heading, 0, 0, line_spacing=1.0)
-                            _add_run_tnr(heading, guruh_nomi, 14, bold=True,
-                                         color_rgb=_group_title_rgb())
-                        table = _make_4col_table(doc, guruh_code)
-                        for r in group_results:
-                            tn = (r.get('test_name') or 'N/A').strip()
-                            _add_result_row(table, tn, r.get('result_data') or '{}', guruh_code)
-                            handled.add(tn)
-                        doc.add_paragraph()
-
-        try:
-            add_page_footer_to_doc(doc, order_info)
-        except:
-            pass
-        try:
-            add_footer(doc, order_info)
-        except:
-            pass
-        save_dir = get_save_dir()
-        # Fayl nomi: {sample_id} {FISH} {yil} - LAB natija #{order_id}.docx
-        # (telefonsiz; vrach/UZI xulosalaridan farqlash uchun " - LAB natija #id")
-        output_filename = build_natija_filename(order_info, order_id)
-        output_path = os.path.join(save_dir, output_filename)
-        _blanka_ruscha_qoshish(doc)
-        _blanka_kirill(doc)
-        doc.save(output_path)
-        return output_path
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return None
-
 # ============================================================================
 # TAHLIL KIRITISH FUNKSIYALARI (tahlil_kiritish.py dan)
 # ============================================================================
@@ -12162,7 +11096,7 @@ class MonoblokApp:
             time.sleep(1)
 
             # 4. BC-20S gematologiya analizatori listener ni ishga tushirish
-            self.root.after(0, lambda: self.status_var.set("Gemotologiya analizatori ulanmoqda..."))
+            self.root.after(0, lambda: self.status_var.set("Gematologiya analizatori ulanmoqda..."))
             print("\n🩸 4. BC-20S gematologiya analizatorini ishga tushiryapman...")
             try:
                 bc20s_ok = self.start_bc20s_listener()
@@ -12191,20 +11125,20 @@ class MonoblokApp:
                 print(f"   [XATO] OneDrive nazoratida xato: {e}")
                 services_status['OneDrive'] = False
 
-            # 6. Gemotologiya natija nazorati
+            # 6. Gematologiya natija nazorati
             #    Analizator ulangan-u natija yubormasa (avtопередача o'chgan),
             #    tartib buzilsa (bio/siydik keldi, qon yo'q), 1 soat kechiksa
             #    yoki 08:20 gacha hech narsa kelmasa — ovoz + popup.
-            print("\n🩸 6. Gemotologiya natija nazoratini yoqyapman...")
+            print("\n🩸 6. Gematologiya natija nazoratini yoqyapman...")
             try:
                 gm_ok = self.start_gemo_monitor()
                 services_status['Gemo nazorat'] = gm_ok
                 if gm_ok:
-                    print("   [OK] Gemotologiya nazorati yoqildi")
+                    print("   [OK] Gematologiya nazorati yoqildi")
                 else:
-                    print("   [OGOHLANTIRISH] Gemotologiya nazorati yoqilmadi")
+                    print("   [OGOHLANTIRISH] Gematologiya nazorati yoqilmadi")
             except Exception as e:
-                print(f"   [XATO] Gemotologiya nazoratida xato: {e}")
+                print(f"   [XATO] Gematologiya nazoratida xato: {e}")
                 services_status['Gemo nazorat'] = False
 
             # Statusni yangilash
@@ -13113,7 +12047,7 @@ class MonoblokApp:
     def start_bc20s_listener(self) -> bool:
         """BC-20S Gematologiya analizatoriga TCP CLIENT sifatida ulanish"""
         if not _pkt.yoqilganmi("gemo_analizator"):
-            print("[PAKET] Gemotologiya analizatori ulanishi litsenziyada yoqilmagan — natija qo'lda kiritiladi")
+            print("[PAKET] Gematologiya analizatori ulanishi litsenziyada yoqilmagan — natija qo'lda kiritiladi")
             return False
         if not BC20S_AVAILABLE:
             print("[OGOHLANTIRISH] BC-20S listener moduli mavjud emas (bc20s_listener.py)")
@@ -13132,7 +12066,7 @@ class MonoblokApp:
             # Sozlamalardan to'liq konfiguratsiya (model, ulanish turi, protokol, IP/port/COM)
             gema_cfg = get_analyzer("gemotologiya")
             if not gema_cfg.get("enabled", True):
-                print("[INFO] Gemotologiya analizatori sozlamalarda o'chirilgan — ishga tushirilmadi")
+                print("[INFO] Gematologiya analizatori sozlamalarda o'chirilgan — ishga tushirilmadi")
                 return False
 
             self.bc20s_listener = start_bc20s_listener(
@@ -13142,7 +12076,7 @@ class MonoblokApp:
                 _ct = gema_cfg.get("connection_type", "tcp_client")
                 _where = (gema_cfg.get("com_port", "COM1") if _ct == "serial"
                           else f"{gema_cfg.get('ip', '')}:{gema_cfg.get('port', 5100)}")
-                print(f"[OK] Gemotologiya listener ishga tushdi: {gema_cfg.get('model', 'mindray_bc20s')} {_ct} {_where}")
+                print(f"[OK] Gematologiya listener ishga tushdi: {gema_cfg.get('model', 'mindray_bc20s')} {_ct} {_where}")
                 return True
             else:
                 print("[OGOHLANTIRISH] BC-20S client ishga tushmadi")
@@ -13161,7 +12095,7 @@ class MonoblokApp:
     #  bulutga chiqmay qoladi (bir necha bor soatlab sezilmagan).
     # ══════════════════════════════════════════════════════════════════════
     # ══════════════════════════════════════════════════════════════════════
-    #  GEMOTOLOGIYA NATIJA NAZORATI (gemo_monitor.py)
+    #  GEMATOLOGIYA NATIJA NAZORATI (gemo_monitor.py)
     #  12.09.2026: analizator ulangan, heartbeat kelgan, lekin natija bir kun
     #  tushmagan — hech kim sezmagan. Endi 4 qoida + ulanish tekshiruvi.
     #  16.09.2026: signal to'g'ri chiqdi (probirka esdan chiqqan), lekin sabab
@@ -13184,7 +12118,7 @@ class MonoblokApp:
             # Birinchi tekshiruv 2 daqiqadan keyin — listener ulanib olsin
             return bool(self.gemo_watcher.start(first_delay_sec=120))
         except Exception as e:
-            print(f"[XATO] Gemotologiya nazoratini yoqishda xato: {e}")
+            print(f"[XATO] Gematologiya nazoratini yoqishda xato: {e}")
             return False
 
     def _gemo_status_update(self, res):
@@ -13217,7 +12151,7 @@ class MonoblokApp:
                         winsound.MessageBeep(-1)
                     except Exception:
                         pass
-            self.status_var.set("[OGOHLANTIRISH] " + res.get("summary", "Gemotologiya natija muammosi"))
+            self.status_var.set("[OGOHLANTIRISH] " + res.get("summary", "Gematologiya natija muammosi"))
             if not cfg.get("popup", True):
                 return
             # Faqat muammo + aniq harakat (to'liq ro'yxat holat oynasida).
@@ -13225,19 +12159,19 @@ class MonoblokApp:
             body = (gemo_monitor.format_report(res, full=False) + "\n\n"
                     "Bemor keyin topshirsa yoki tekshirib bo'lsangiz — 🩸 Qon tugmasi → "
                     "\"Bugun signal bermasin\" deb belgilang, shunda qayta signal bermaydi.")
-            messagebox.showwarning("⚠ GEMOTOLOGIYA — QON NATIJASI",
+            messagebox.showwarning("⚠ GEMATOLOGIYA — QON NATIJASI",
                                    body, parent=self.root)
         except Exception as e:
             print(f"[GemoNazorat] Ogohlantirishda xato: {e}")
 
     def open_gemo_status(self):
-        """Gemotologiya nazorati oynasi — batafsil hisobot va qayta tekshirish."""
+        """Gematologiya nazorati oynasi — batafsil hisobot va qayta tekshirish."""
         if not GEMO_MONITOR_AVAILABLE:
-            messagebox.showwarning("Gemotologiya", "gemo_monitor.py topilmadi.", parent=self.root)
+            messagebox.showwarning("Gematologiya", "gemo_monitor.py topilmadi.", parent=self.root)
             return
 
         win = tk.Toplevel(self.root)
-        win.title("🩸 Gemotologiya — natija kelishi nazorati")
+        win.title("🩸 Gematologiya — natija kelishi nazorati")
         win.geometry("900x600")
         win.transient(self.root)
 
@@ -13284,7 +12218,7 @@ class MonoblokApp:
             try:
                 self.open_hematology_raw()
             except Exception as e:
-                messagebox.showerror("Gemotologiya", str(e), parent=win)
+                messagebox.showerror("Gematologiya", str(e), parent=win)
 
         # ── "Bugun signal bermasin" — muammoli bemorni bugun signaldan chiqarish ──
         # (hamshira sababini biladi: abetdan keyin keladi, qon olinmadi va h.k.)
@@ -13323,7 +12257,7 @@ class MonoblokApp:
         def _snooze():
             oid = snz_map.get(snz_var.get())
             if not oid:
-                _eslatma("Gemotologiya", "Muammoli bemor tanlanmagan.", parent=win)
+                _eslatma("Gematologiya", "Muammoli bemor tanlanmagan.", parent=win)
                 return
             gemo_monitor.snooze_order(oid, note_var.get().strip())
             _refresh()
@@ -13382,7 +12316,7 @@ class MonoblokApp:
                 self.barcode_entry.insert(0, key)
                 self.process_barcode(key)
             except Exception as e:
-                messagebox.showerror("Gemotologiya", f"Bemorni ochishda xato: {e}",
+                messagebox.showerror("Gematologiya", f"Bemorni ochishda xato: {e}",
                                      parent=self.root)
             return "break"
 
@@ -13409,7 +12343,7 @@ class MonoblokApp:
                 sel["line"] = None
 
         ttk.Button(btns, text="🔄 Qayta tekshirish", command=_refresh).pack(side=tk.LEFT, padx=4)
-        ttk.Button(btns, text="Gemotologiya oynasi", command=_open_hema).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btns, text="Gematologiya oynasi", command=_open_hema).pack(side=tk.LEFT, padx=4)
         ttk.Button(btns, text="Yopish", command=win.destroy).pack(side=tk.RIGHT, padx=4)
 
         last = getattr(self, "_gemo_last", None)
@@ -13660,9 +12594,9 @@ class MonoblokApp:
             self.biochemistry_btn = biochemistry_btn
             self._bio_tooltip_ulash(biochemistry_btn)
 
-            # 2. Gemotologiya (BC-20S) - alohida ajralib tursin
+            # 2. Gematologiya (BC-20S) - alohida ajralib tursin
             hematology_btn = tk.Button(
-                top_bar, text="● Gemotologiya",
+                top_bar, text="● Gematologiya",
                 command=self.open_hematology_raw,
                 bg="#1565C0", fg="white", font=("Arial", 10, "bold"),
                 padx=12, pady=3, relief=tk.RAISED, bd=2, cursor="hand2"
@@ -13899,7 +12833,7 @@ class MonoblokApp:
             ("▼ tanlang", "#333333", False),
             ("⧉ oynada", "#333333", False),
             ("● Siydik", "#C62828", True),
-            ("● Gemotologiya", "#1565C0", True),
+            ("● Gematologiya", "#1565C0", True),
             ("● Bioximiya", "#388E3C", True),
         ):
             tk.Label(legend, text=_txt, bg="#F0F0F0", fg=_fg,
@@ -14020,7 +12954,7 @@ class MonoblokApp:
         )
         self.onedrive_btn.pack(side=tk.LEFT, padx=2)
 
-        # Gemotologiya natija kelishi ko'rsatkichi — analizator natija yuboryaptimi?
+        # Gematologiya natija kelishi ko'rsatkichi — analizator natija yuboryaptimi?
         self.gemo_btn = tk.Button(
             left_buttons,
             text="🩸 Qon …",
@@ -14184,7 +13118,7 @@ class MonoblokApp:
         """Bemorlarni qidirish oynasini ochish"""
         search_win = tk.Toplevel(self.root)
         search_win.title("Bemorlarni Qidirish")
-        # Gemotologiya oynasi kabi — ekranning ISH maydoni markazida, katta
+        # Gematologiya oynasi kabi — ekranning ISH maydoni markazida, katta
         sw = search_win.winfo_screenwidth()
         sh = search_win.winfo_screenheight()
         win_w = min(1800, sw - 60)
@@ -19459,7 +18393,7 @@ Sana: {_sana_fmt}"""
         return answer["ok"]
 
     def _get_analyzer_managed_type(self, test_id):
-        """Test analizator tomonidan to'ldiriladimi (siydik / gemotologiya) — turini qaytaradi yoki None.
+        """Test analizator tomonidan to'ldiriladimi (siydik / gematologiya) — turini qaytaradi yoki None.
 
         Bunday testlar JSON natija sifatida saqlanadi. Ularni klaviatura yoki sichqoncha bilan
         oddiy MATN sifatida tahrirlash MUMKIN EMAS — aks holda JSON buziladi va tahlil blankaga
@@ -19493,7 +18427,7 @@ Sana: {_sana_fmt}"""
         return None
 
     def _show_analyzer_result_popup(self, test_id):
-        """Analizator natijasini ko'rsatish popup oynasi (siydik / gemotologiya)"""
+        """Analizator natijasini ko'rsatish popup oynasi (siydik / gematologiya)"""
         import json as _json
         result_json = self.test_results.get(test_id, '')
         if not result_json:
@@ -19527,7 +18461,7 @@ Sana: {_sana_fmt}"""
                 )
             return
 
-        # Umumiy qon tahlili — Gemotologiya oynasidagidek to'liq ko'rinish
+        # Umumiy qon tahlili — Gematologiya oynasidagidek to'liq ko'rinish
         # (xato bo'lsa pastdagi oddiy oynaga qaytadi)
         if json_type == 'hematology_cbc':
             try:
@@ -19536,7 +18470,7 @@ Sana: {_sana_fmt}"""
             except Exception as _he:
                 print(f"[OGOHLANTIRISH] CBC oynasi ochilmadi, oddiy ko'rinish: {_he}")
 
-        # Gemotologiya va boshqalar uchun oddiy info popup
+        # Gematologiya va boshqalar uchun oddiy info popup
         sid    = result_dict.get('sid', '')
         sno    = result_dict.get('sno', '')
         source = result_dict.get('source', '')
@@ -19616,7 +18550,7 @@ Sana: {_sana_fmt}"""
         popup.focus_set()
 
     def _show_hematology_cbc_popup(self, test_name, rd, test_id=None):
-        """Umumiy qon tahlili natijasi — Gemotologiya oynasidagidek: ↑/↓ rangli natija,
+        """Umumiy qon tahlili natijasi — Gematologiya oynasidagidek: ↑/↓ rangli natija,
         yosh/jinsga mos norma, Flag va WBC/RBC/PLT gistogrammalari.
         Qatorlar va normalar blankadagi bilan BIR XIL (CBC_HEMA_ROWS + multi-ref),
         ya'ni oynada ko'rilgan narsa blankada ham shunday chiqadi. Faqat ko'rish."""
@@ -19647,7 +18581,7 @@ Sana: {_sana_fmt}"""
                 lo, hi = _parse_norma_to_min_max(norma)
             rows.append((nom, _gq["qisqa"] or kod, natija, birlik, norma, lo, hi, kod))
 
-        # Kritik qiymatlar (gemotologiya oynasidagi kabi qizil fon)
+        # Kritik qiymatlar (gematologiya oynasidagi kabi qizil fon)
         crit_keys = set()
         try:
             import critical_alert
@@ -19781,13 +18715,13 @@ Sana: {_sana_fmt}"""
     # ─────────────────────────────────────────────────────────────────────
 
     def _cbc_qolda_taklif(self, test_id, test_name):
-        """CBC natijasi yo'q: «Ha» — qo'lda kiritish, «Yo'q» — Gemotologiya oynasi
+        """CBC natijasi yo'q: «Ha» — qo'lda kiritish, «Yo'q» — Gematologiya oynasi
         (analizator natijasini tanlab bemorga biriktirish). True — taklif ko'rsatildi."""
         javob = messagebox.askyesnocancel(
             "Umumiy qon tahlili",
             "Bu tahlil natijasi analizatordan hali kelmagan yoki bemorga biriktirilmagan.\n\n"
             "«Ha» — natijani QO'LDA kiritish\n"
-            "«Yo'q» — Gemotologiya oynasini ochib, analizator natijasini tanlash\n"
+            "«Yo'q» — Gematologiya oynasini ochib, analizator natijasini tanlash\n"
             "«Bekor» — hech narsa qilmaslik",
             parent=self.root)
         if javob is None:
@@ -19796,7 +18730,7 @@ Sana: {_sana_fmt}"""
             try:
                 self.open_hematology_raw()
             except Exception as _e:
-                messagebox.showerror("Gemotologiya", f"Oyna ochilmadi: {_e}", parent=self.root)
+                messagebox.showerror("Gematologiya", f"Oyna ochilmadi: {_e}", parent=self.root)
             return True
         self._cbc_qolda_oyna(test_id, test_name)
         return True
@@ -20933,7 +19867,7 @@ Sana: {_sana_fmt}"""
         if not test_data:
             return
 
-        # Analizator (siydik / gemotologiya) testlari oddiy matn sifatida tahrirlanmaydi.
+        # Analizator (siydik / gematologiya) testlari oddiy matn sifatida tahrirlanmaydi.
         # Natija bor bo'lsa — ko'rish oynasini ochamiz; yo'q bo'lsa — hech narsa qilmaymiz
         # (analizator to'ldiradi). Bu JSON natija buzilishining oldini oladi.
         # Siydik natijasi yo'q bo'lsa — qo'lda kiritish taklif qilinadi.
@@ -21412,7 +20346,7 @@ Sana: {_sana_fmt}"""
         result = self.result_entry.get().strip()
         test_id = self.editing_test_id
 
-        # XAVFSIZLIK TO'SIG'I: analizator (siydik / gemotologiya) JSON natijasini
+        # XAVFSIZLIK TO'SIG'I: analizator (siydik / gematologiya) JSON natijasini
         # oddiy matn bilan ALMASHTIRMASLIK. Aks holda tahlil blankaga tushmay qoladi.
         if self._get_analyzer_managed_type(test_id):
             try:
@@ -21463,7 +20397,7 @@ Sana: {_sana_fmt}"""
     # biri alohida OYNADA kiritiladi, qaysi birini ANALIZATOR to'ldiradi.
     # Belgilar on_test_cell_edit() dagi yo'naltirish tartibiga mos keladi.
     # Belgilar yuqoridagi analizator tugmalari bilan BIR XIL: ● Siydik (qizil),
-    # ● Gemotologiya (ko'k), ● Bioximiya (yashil) — hamshira qaysi tugmani
+    # ● Gematologiya (ko'k), ● Bioximiya (yashil) — hamshira qaysi tugmani
     # bosishni darhol tushunadi.
     # Qisqa va sodda — ortiqcha so'zsiz (bachkana bo'lib ketmasin)
     NATIJA_HINT_TEXT     = "✎  Qo'lda"
@@ -21472,7 +20406,7 @@ Sana: {_sana_fmt}"""
     NATIJA_HINT_BIO      = "✎  Qo'lda   yoki   ● Bioximiya"
     NATIJA_HINT_FORM_BIO = "✎  Qo'lda   yoki   ● Bioximiya"
     NATIJA_HINT_URINE    = "● Siydik   yoki   ✎ Qo'lda"
-    NATIJA_HINT_CBC      = "● Gemotologiya"
+    NATIJA_HINT_CBC      = "● Gematologiya"
     NATIJA_HINT_ANALYZER = "⟳  Analizator"
 
     # ── Bo'sh natija katagi «kiritish maydoni» ko'rinishida (2026-12-05, egasi) ──
@@ -21480,7 +20414,7 @@ Sana: {_sana_fmt}"""
     # alohida bo'yab bo'lmaydi, shuning uchun bo'sh (kiritiladigan) Natija katagi ustiga oq,
     # to'q sariq ramkali «maydon» qo'yiladi: ko'rinishi kiritish joyiga o'xshaydi, ustiga
     # bosilsa — odatdagi kiritish (yozish / ro'yxat / oyna) ochiladi. Analizator to'ldiradigan
-    # kataklarga (● Gemotologiya, ⟳ Analizator) qo'yilmaydi.
+    # kataklarga (● Gematologiya, ⟳ Analizator) qo'yilmaydi.
     _KATAK_MATN = {
         NATIJA_HINT_TEXT:   "✎   bosing va yozing",
         NATIJA_HINT_SELECT: "▼   bosing va tanlang",
@@ -21909,7 +20843,7 @@ Sana: {_sana_fmt}"""
                     json_type = result_dict.get('type', '')
 
                     if json_type in ('urine', 'hematology', 'hematology_cbc'):
-                        # Siydik / Gemotologiya:
+                        # Siydik / Gematologiya:
                         # Natija ustunida Sample ID (yoki Sample NO) ko'rinadi
                         sid = result_dict.get('sid', '')
                         sno = result_dict.get('sno', '')
@@ -22039,7 +20973,7 @@ Sana: {_sana_fmt}"""
     def _navigate_to_item(self, item, direction='next', delay=80):
         """Keyingi (yoki oldingi) qatorga o'tib, tegishli edit ochish.
         Barcha test turlari (express, qon guruhi, bilirubin, ginekologik) to'g'ri ochiladi.
-        Analizator (siydik / gemotologiya) qatorlari TASHLAB ketiladi — ular klaviatura
+        Analizator (siydik / gematologiya) qatorlari TASHLAB ketiladi — ular klaviatura
         bilan tahrirlanmaydi, shu sababli Enter oqimi ularda to'xtab qolmaydi."""
         try:
             target = self.tests_tree.next(item) if direction == 'next' else self.tests_tree.prev(item)
@@ -22116,7 +21050,7 @@ Sana: {_sana_fmt}"""
         if not test_data:
             return
 
-        # ── Analizator testi (siydik / gemotologiya) — oddiy edit OCHILMAYDI ──────
+        # ── Analizator testi (siydik / gematologiya) — oddiy edit OCHILMAYDI ──────
         # Natija bor bo'lsa ko'rish oynasini ochamiz; aks holda hech narsa qilmaymiz.
         # Bu JSON natijaning oddiy matnga aylanib buzilishini oldini oladi.
         # Siydik natijasi yo'q bo'lsa — qo'lda kiritish taklif qilinadi.
@@ -26084,15 +25018,6 @@ Sana: {_sana_fmt}"""
             import traceback
             traceback.print_exc()
     
-    def open_result_input(self):
-        """Natija kiritish oynasini ochish"""
-        if not self.current_order_id:
-            _eslatma("Ogohlantirish", "Avval buyurtma tanlang!")
-            return
-        
-        result_window = tk.Toplevel(self.root)
-        NatijaKiritish(result_window, self.current_order_id)
-    
     def _gemo_blanka_namuna(self, sozlama):
         """Blanka ko'rinishi oynasidan: saqlanmagan sozlama bilan namuna Word blanka.
         Ma'lumot — bazadagi eng so'nggi umumiy qon tahlili (gistogramma bilan), bo'lmasa
@@ -26534,7 +25459,7 @@ Sana: {_sana_fmt}"""
                    ).grid(row=9, column=0, columnspan=2, pady=(0, 8))
 
 
-        # ───────────── GEMOTOLOGIYA (universal: Mindray / Genrui / Edan / Dymind / Sysmex ...) ─────
+        # ───────────── GEMATOLOGIYA (universal: Mindray / Genrui / Edan / Dymind / Sysmex ...) ─────
         # Profillar (standart ulanish turi/port/protokol, analizatorda nima sozlash): gemo_protokol.PROFILES
         try:
             import gemo_protokol as _gpk
@@ -26547,7 +25472,7 @@ Sana: {_sana_fmt}"""
         _g_name_by_key = {k: v["name"] for k, v in _G_PROFILES.items()}
 
         tab_g = ttk.Frame(nb)
-        nb.add(tab_g, text="🔵 Gemotologiya")
+        nb.add(tab_g, text="🔵 Gematologiya")
         add_enabled(tab_g, 0, "gemotologiya")
 
         _g_cur_model = (cfg.get("gemotologiya", {}).get("model") or "mindray_bc20s")
@@ -26640,14 +25565,14 @@ Sana: {_sana_fmt}"""
             if ct == "serial":
                 port = vars_map[("gemotologiya", "com_port")].get().strip()
                 if serial is None:
-                    messagebox.showwarning("Gemotologiya", "pyserial moduli o'rnatilmagan.", parent=dialog)
+                    messagebox.showwarning("Gematologiya", "pyserial moduli o'rnatilmagan.", parent=dialog)
                     return
                 try:
                     ser = serial.Serial(port=port, baudrate=int(vars_map[("gemotologiya", "baudrate")].get() or 9600), timeout=1)
                     ser.close()
-                    _xabar("Gemotologiya", f"[OK] {port} porti ochildi.", parent=dialog)
+                    _xabar("Gematologiya", f"[OK] {port} porti ochildi.", parent=dialog)
                 except Exception as e:
-                    messagebox.showerror("Gemotologiya", f"[XATO] {port} portni ochib bo'lmadi:\n{e}", parent=dialog)
+                    messagebox.showerror("Gematologiya", f"[XATO] {port} portni ochib bo'lmadi:\n{e}", parent=dialog)
                 return
             ip = vars_map[("gemotologiya", "ip")].get().strip()
             port = int(vars_map[("gemotologiya", "port")].get().strip() or 0)
@@ -26656,16 +25581,16 @@ Sana: {_sana_fmt}"""
                 s.settimeout(3)
                 if ct == "tcp_client":
                     s.connect((ip, port)); s.close()
-                    _xabar("Gemotologiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
+                    _xabar("Gematologiya", f"[OK] {ip}:{port} ga ulanildi!", parent=dialog)
                 else:
                     res = s.connect_ex(("127.0.0.1", port)); s.close()
                     if res == 0:
-                        _xabar("Gemotologiya", f"[OK] Port {port} tinglanyapti (server ishlayapti).", parent=dialog)
+                        _xabar("Gematologiya", f"[OK] Port {port} tinglanyapti (server ishlayapti).", parent=dialog)
                     else:
-                        messagebox.showwarning("Gemotologiya", f"[INFO] Port {port} hozir tinglanmayapti.\n"
+                        messagebox.showwarning("Gematologiya", f"[INFO] Port {port} hozir tinglanmayapti.\n"
                                                "Sozlamani saqlab, dasturni qayta ishga tushiring.", parent=dialog)
             except Exception as e:
-                messagebox.showerror("Gemotologiya", f"[XATO] {ip}:{port}:\n{e}", parent=dialog)
+                messagebox.showerror("Gematologiya", f"[XATO] {ip}:{port}:\n{e}", parent=dialog)
 
         ttk.Button(tab_g, text="Ulanishni tekshirish", command=test_gemo).grid(
             row=9, column=0, columnspan=2, pady=8)
@@ -27382,7 +26307,7 @@ Sana: {_sana_fmt}"""
                 ("Sozlamada ko'rsatilgan papka." if p else
                  f"Bo'sh = STANDART papka:  {_np.standart_papka()}") +
                 f"\n\nURIT-50 (siydik) RAW:   {os.path.join(asos, 'Urit', 'RAW_LOGS')}"
-                f"\nBC-20s (gemotologiya):  {os.path.join(asos, 'BC-20s')}"
+                f"\nBC-20s (gematologiya):  {os.path.join(asos, 'BC-20s')}"
                 + (f"\nWord blankalar:          {os.path.join(asos, 'Word blankalar')}"
                    if _np.frozen() else "")))
 
@@ -27859,7 +26784,7 @@ Sana: {_sana_fmt}"""
             cfg = load_config()
             qator, xato = [], False
             for sek, nomi, prof in (("siydik", "Siydik", "siydik_protokol"),
-                                    ("gemotologiya", "Gemotologiya", "gemo_protokol"),
+                                    ("gemotologiya", "Gematologiya", "gemo_protokol"),
                                     ("bioximiya", "Bioximiya", "bio_protokol")):
                 a = cfg.get(sek, {})
                 try:
@@ -27989,7 +26914,7 @@ Sana: {_sana_fmt}"""
              "tugma": "Bioximiya blankasi..."},
             {"nomi": "Kritik qiymat va delta-check chegaralari", "tekshir": t_chegara,
              "ochish": lambda: chegara_sozlama.ochish_oyna(p)},
-            {"nomi": "Gemotologiya blankasi va normalari", "tekshir": t_blanka,
+            {"nomi": "Gematologiya blankasi va normalari", "tekshir": t_blanka,
              "ochish": lambda: _gb.ochish_oyna(p, namuna_fn=self._gemo_blanka_namuna)},
             {"nomi": "Siydik blankasi va kiritish usuli", "tekshir": t_blanka,
              "ochish": lambda: _sb.ochish_oyna(p, namuna_fn=self._siydik_blanka_namuna)},
@@ -30025,7 +28950,7 @@ Sana: {_sana_fmt}"""
         display_id = sample_id if sample_id and not sample_id.startswith('NOBC_') else ''
 
         # ── XAVFSIZLIK: BOSHQA bemorning natijasi biriktirilmasin ────────────
-        # 12.09.2026: analizator natija yubormay qolganda xodim gemotologiya
+        # 12.09.2026: analizator natija yubormay qolganda xodim gematologiya
         # ro'yxatidagi (kechagi) boshqa bemorning natijasini bugungi buyurtmaga
         # qo'shib qo'ygan (6 yoshli qizga 19 yoshli yigitning qoni, 3 ta bemor).
         # Sample ID mos kelmasa — qizil ogohlantirish, faqat ongli tasdiq bilan.
@@ -30814,448 +29739,6 @@ Sana: {_sana_fmt}"""
                     print(f"[SIYDIK] Mikroskopiya oynasini avtomatik ochib bo'lmadi: {_e}")
             self.root.after(300, _open_mikro_popup)
         return count
-
-
-# ============================================================================
-# NATIJA KIRITISH CLASSI
-# ============================================================================
-
-class NatijaKiritish:
-    """Test natijalarini kiritish oynasi"""
-    
-    def __init__(self, root, order_id):
-        self.root = root
-        self.order_id = order_id
-        self.root.title(f"Natija Kiritish - Order #{order_id}")
-        self.root.geometry("1200x800")
-        
-        # Database ulanish
-        self.conn = db_conn()
-        if not self.conn:
-            messagebox.showerror("Xato", "Database ga ulanib bo'lmadi!")
-            self.root.destroy()
-            return
-        
-        # Jadvalni yaratish (agar yo'q bo'lsa)
-        self.create_test_results_table()
-        
-        # Order ma'lumotlari
-        self.order_info = self.get_order_info()
-        if not self.order_info:
-            messagebox.showerror("Xato", f"Order #{order_id} topilmadi!")
-            self.root.destroy()
-            return
-        
-        self.tests = self.get_order_tests()
-        
-        # UI
-        self.create_ui()
-    
-    def create_test_results_table(self):
-        """test_results jadvalini yaratish"""
-        try:
-            cursor = self.conn.cursor()
-            query = """
-            CREATE TABLE IF NOT EXISTS test_results (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                order_id VARCHAR(50) NOT NULL,
-                test_name VARCHAR(255) NOT NULL,
-                test_type VARCHAR(50) NOT NULL,
-                result_data TEXT,
-                filled_template_path VARCHAR(500),
-                status VARCHAR(50) DEFAULT 'pending',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                INDEX idx_order_id (order_id),
-                INDEX idx_test_name (test_name),
-                UNIQUE KEY unique_order_test (order_id, test_name)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-            """
-            cursor.execute(query)
-            self.conn.commit()
-            cursor.close()
-        except Exception as e:
-            print(f"[OGOHLANTIRISH] Jadval yaratishda xato: {e}")
-    
-    def get_order_info(self):
-        """Order va bemor ma'lumotlarini olish"""
-        try:
-            cursor = self.conn.cursor(dictionary=True)
-            cursor.execute("""
-                SELECT o.id as order_id,
-                       o.bemor_id,
-                       o.sana_vaqt,
-                       o.sample_id,
-                       b.fish as patient_name,
-                       b.yosh as age,
-                       b.jins as gender,
-                       b.tugilgan_sana,
-                       b.telefon,
-                       b.shifokor
-                FROM orders o
-                LEFT JOIN bemorlar b ON o.bemor_id = b.id
-                WHERE o.id = %s OR o.sample_id = %s
-                LIMIT 1
-            """, (self.order_id, self.order_id))
-            result = cursor.fetchone()
-            cursor.close()
-            return result
-        except Exception as e:
-            print(f"Xato: {e}")
-            return None
-    
-    def get_order_tests(self):
-        """Order bo'yicha testlarni olish"""
-        try:
-            cursor = self.conn.cursor(dictionary=True)
-            cursor.execute("""
-                SELECT oi.id,
-                       oi.order_id,
-                       oi.tahlil_id,
-                       oi.nomi as test_name,
-                       tn.type as test_type,
-                       tn.standard_blank_path,
-                       IFNULL(tr.result_data, '{}') as saved_result,
-                       IFNULL(tr.status, 'pending') as result_status,
-                       IFNULL(tr.filled_template_path, '') as filled_template_path
-                FROM order_items oi
-                LEFT JOIN tahlillar_norma tn ON oi.nomi = tn.tahlil_nomi
-                LEFT JOIN test_results tr ON tr.order_id = %s AND tr.test_name = oi.nomi
-                WHERE oi.order_id = %s
-                ORDER BY oi.nomi
-            """, (str(self.order_id), self.order_id))
-            tests = cursor.fetchall()
-            cursor.close()
-            return tests
-        except Exception as e:
-            print(f"Xato: {e}")
-            return []
-    
-    def create_ui(self):
-        """UI yaratish"""
-        # Top: Bemor ma'lumotlari
-        info_frame = ttk.LabelFrame(self.root, text="Bemor Ma'lumotlari", padding=10)
-        info_frame.pack(fill="x", padx=10, pady=5)
-        
-        order_id_text = f"Order ID: {self.order_id}"
-        if self.order_info.get('sample_id'):
-            order_id_text += f" | Sample ID: {self.order_info.get('sample_id')}"
-        ttk.Label(info_frame, text=order_id_text, font=("Arial", 12, "bold")).pack(anchor="w")
-        ttk.Label(info_frame, text=f"F.I.SH: {self.order_info.get('patient_name', 'N/A')}").pack(anchor="w")
-        
-        age_text = f"Yosh: {self.order_info.get('age', 'N/A')}"
-        if self.order_info.get('gender'):
-            age_text += f"  |  Jins: {self.order_info.get('gender', 'N/A')}"
-        ttk.Label(info_frame, text=age_text).pack(anchor="w")
-        
-        # Main: 2 ta panel (chap - testlar, o'ng - natija kiritish)
-        main_frame = ttk.Frame(self.root)
-        main_frame.pack(fill="both", expand=True, padx=10, pady=5)
-        
-        # Chap: Testlar ro'yxati
-        left_frame = ttk.Frame(main_frame)
-        left_frame.pack(side="left", fill="both", expand=True)
-        
-        ttk.Label(left_frame, text="Testlar Ro'yxati", font=("Arial", 10, "bold")).pack(anchor="w")
-        
-        self.tests_tree = ttk.Treeview(left_frame, columns=("test", "status"), show="headings", height=25)
-        self.tests_tree.heading("test", text="Test")
-        self.tests_tree.heading("status", text="Holat")
-        self.tests_tree.column("test", width=300)
-        self.tests_tree.column("status", width=100)
-        
-        for test in self.tests:
-            status = "✓ Bajarildi" if test.get('saved_result', '{}') != '{}' else "○ Kutilmoqda"
-            self.tests_tree.insert("", "end", values=(test['test_name'], status), tags=(test['test_name'],))
-        
-        scrollbar = ttk.Scrollbar(left_frame, orient="vertical", command=self.tests_tree.yview)
-        self.tests_tree.configure(yscrollcommand=scrollbar.set)
-        
-        self.tests_tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-        
-        self.tests_tree.bind("<<TreeviewSelect>>", self.show_input_form)
-        
-        # O'ng: Natija kiritish paneli
-        self.right_frame = ttk.Frame(main_frame)
-        self.right_frame.pack(side="right", fill="both", expand=True, padx=(10,0))
-        
-        ttk.Label(self.right_frame, text="Natija Kiritish", font=("Arial", 12, "bold")).pack(anchor="w")
-        
-        self.input_frame = ttk.Frame(self.right_frame)
-        self.input_frame.pack(fill="both", expand=True, pady=10)
-        
-        # Bottom: Tugmalar
-        buttons_frame = ttk.Frame(self.root)
-        buttons_frame.pack(fill="x", padx=10, pady=10)
-        
-        ttk.Button(buttons_frame, text="Yagona Blanka Yaratish (F2)", 
-                  command=self.create_blank).pack(side="left", padx=5)
-        ttk.Button(buttons_frame, text="Saqlash va Chop Etish (F3)", 
-                  command=self.save_and_print).pack(side="left", padx=5)
-        ttk.Button(buttons_frame, text="Yopish", 
-                  command=self.root.destroy).pack(side="right", padx=5)
-        
-        self.root.bind("<F2>", lambda e: self.create_blank())
-        self.root.bind("<F3>", lambda e: self.save_and_print())
-    
-    def show_input_form(self, event):
-        """Tanlangan test uchun natija kiritish formasini ko'rsatish"""
-        selection = self.tests_tree.selection()
-        if not selection:
-            return
-        
-        test_name = self.tests_tree.item(selection[0])['values'][0]
-        test = next((t for t in self.tests if t['test_name'] == test_name), None)
-        if not test:
-            return
-        
-        # Eski formani o'chirish
-        for widget in self.input_frame.winfo_children():
-            widget.destroy()
-        
-        # Test turiga qarab forma ko'rsatish
-        test_type = test.get('test_type', 'numeric')
-        if test_type == 'express':
-            test_type = 'positive_negative'
-        
-        if test_type == 'positive_negative':
-            self.show_positive_negative_form(test)
-        elif test_type == 'blood_group':
-            self.show_blood_group_form(test)
-        elif test_type == 'standard_template':
-            self.show_template_form(test)
-        else:
-            ttk.Label(self.input_frame, text="Bu test turi qo'llab-quvvatlanmaydi").pack()
-    
-    def show_positive_negative_form(self, test):
-        """Manfiy/Musbat forma"""
-        import json
-        
-        ttk.Label(self.input_frame, text=test['test_name'], font=("Arial", 11, "bold")).pack(anchor="w", pady=5)
-        
-        saved = json.loads(test['saved_result']) if test.get('saved_result', '{}') != '{}' else {}
-        
-        result_var = tk.StringVar(value=saved.get('result', ''))
-        
-        ttk.Radiobutton(self.input_frame, text="Manfiy", variable=result_var, value="Manfiy").pack(anchor="w", pady=5)
-        ttk.Radiobutton(self.input_frame, text="Musbat", variable=result_var, value="Musbat").pack(anchor="w", pady=5)
-        
-        ttk.Button(self.input_frame, text="Saqlash", 
-                  command=lambda: self.save_result(test, {'result': result_var.get()})).pack(pady=10)
-    
-    def show_blood_group_form(self, test):
-        """Qon guruhi forma"""
-        import json
-        
-        ttk.Label(self.input_frame, text=test['test_name'], font=("Arial", 11, "bold")).pack(anchor="w", pady=5)
-        
-        saved = json.loads(test['saved_result']) if test.get('saved_result', '{}') != '{}' else {}
-        
-        ttk.Label(self.input_frame, text="Qon Guruhi:").pack(anchor="w", pady=(10,2))
-        qon_var = tk.StringVar(value=saved.get('qon_guruhi', ''))
-        qon_combo = ttk.Combobox(self.input_frame, textvariable=qon_var, 
-                                values=["I(0)", "II(A)", "III(B)", "IV(AB)"], state="readonly", width=30)
-        qon_combo.pack(anchor="w", pady=2)
-        
-        ttk.Label(self.input_frame, text="Rezus Omil:").pack(anchor="w", pady=(10,2))
-        rezus_var = tk.StringVar(value=saved.get('rezus_omil', ''))
-        ttk.Radiobutton(self.input_frame, text="Rh+ (Rezus Musbat)", variable=rezus_var, value="Rh+ (Rezus Musbat)").pack(anchor="w", pady=2)
-        ttk.Radiobutton(self.input_frame, text="Rh- (Rezus Manfiy)", variable=rezus_var, value="Rh- (Rezus Manfiy)").pack(anchor="w", pady=2)
-        
-        ttk.Button(self.input_frame, text="Saqlash",
-                  command=lambda: self.save_result(test, {
-                      'qon_guruhi': qon_var.get(),
-                      'rezus_omil': rezus_var.get()
-                  })).pack(pady=10)
-    
-    def show_template_form(self, test):
-        """Standart shablon forma"""
-        import json
-        import shutil
-        
-        ttk.Label(self.input_frame, text=test['test_name'], font=("Arial", 11, "bold")).pack(anchor="w", pady=5)
-        
-        template_path = test.get('standard_blank_path', '')
-        if not template_path or not os.path.exists(template_path):
-            # Standart shablonlar papkasidan qidirish
-            standart_dir = r"G:\DASTUR\Standart shablaonlar"
-            test_name_lower = test['test_name'].lower()
-            
-            if os.path.exists(standart_dir):
-                for filename in os.listdir(standart_dir):
-                    if filename.endswith('.docx'):
-                        if test_name_lower in filename.lower() or filename.lower() in test_name_lower:
-                            template_path = os.path.join(standart_dir, filename)
-                            break
-            
-            if not template_path or not os.path.exists(template_path):
-                ttk.Label(self.input_frame, text="[OGOHLANTIRISH] Shablon topilmadi!", foreground="red").pack(anchor="w")
-                return
-        
-        saved = json.loads(test['saved_result']) if test.get('saved_result', '{}') != '{}' else {}
-        filled_path = saved.get('filled_template_path', '') or test.get('filled_template_path', '')
-        
-        ttk.Label(self.input_frame, text=f"Shablon: {os.path.basename(template_path)}").pack(anchor="w", pady=5)
-        
-        def open_template():
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            filled_dir = os.path.join(os.path.dirname(template_path), "filled_templates")
-            os.makedirs(filled_dir, exist_ok=True)
-            
-            # Fayl nomi: TestNomi_OrderID_Vaqt.docx
-            safe_name = test['test_name'].replace(' ', '_').replace('/', '_').replace('\\', '_')
-            new_path = os.path.join(filled_dir, f"{safe_name}_{self.order_id}_{timestamp}.docx")
-            
-            # Asl shablonni nusxalash
-            shutil.copy2(template_path, new_path)
-            
-            # Yo'lni darhol bazaga saqlash (foydalanuvchi to'ldirishdan oldin)
-            # Bu keyin generate_unified_blank() tomonidan ishlatiladi
-            self.save_result(
-                test,
-                result_data={'filled_template_path': new_path, 'status': 'in_progress'},
-                filled_template_path=new_path
-            )
-            self.temp_filled_path = new_path
-            
-            # Faylni Word da ochish
-            os.startfile(new_path)
-            
-            # UI ni yangilash — "Ochildi" ko'rsatish
-            for widget in self.input_frame.winfo_children():
-                widget.destroy()
-            
-            ttk.Label(
-                self.input_frame,
-                text=f"[OK] Shablon Word da ochildi:\n{os.path.basename(new_path)}",
-                foreground="green",
-                font=("Arial", 10)
-            ).pack(anchor="w", pady=5)
-            
-            ttk.Label(
-                self.input_frame,
-                text="Word da natijalarni kiriting, saqlang va yoping.\nBlanka yaratishda natijalar avtomatik olinadi.",
-                foreground="gray"
-            ).pack(anchor="w", pady=5)
-            
-            ttk.Button(
-                self.input_frame,
-                text="Faylni Qayta Ochish",
-                command=lambda: os.startfile(new_path)
-            ).pack(pady=5, fill="x")
-        
-        def upload_filled():
-            path = tk.filedialog.askopenfilename(filetypes=[("Word", "*.docx")])
-            if path:
-                self.save_result(test, {'filled_template_path': path}, filled_template_path=path)
-        
-        ttk.Button(self.input_frame, text="Shablonni Ochish va To'ldirish", command=open_template).pack(pady=5, fill="x")
-        ttk.Label(self.input_frame, text="yoki").pack(pady=5)
-        ttk.Button(self.input_frame, text="To'ldirilgan Faylni Yuklash", command=upload_filled).pack(pady=5, fill="x")
-        
-        if filled_path and os.path.exists(filled_path):
-            ttk.Label(self.input_frame, text="✓ To'ldirilgan fayl saqlangan", foreground="green").pack(pady=5)
-            ttk.Button(self.input_frame, text="Faylni Ko'rish", 
-                      command=lambda: os.startfile(filled_path)).pack(pady=5)
-        
-        self.temp_filled_path = None
-    
-    def save_result(self, test, result_data, filled_template_path=None):
-        """Natijani saqlash"""
-        import json
-        
-        try:
-            cursor = self.conn.cursor()
-            
-            result_json = json.dumps(result_data, ensure_ascii=False)
-            
-            test_type = test.get('test_type', 'numeric')
-            if test_type == 'express':
-                test_type = 'positive_negative'
-            
-            filled_path = filled_template_path or result_data.get('filled_template_path', '')
-            
-            cursor.execute("""
-                INSERT INTO test_results 
-                (order_id, test_name, test_type, result_data, filled_template_path, status)
-                VALUES (%s, %s, %s, %s, %s, 'completed')
-                ON DUPLICATE KEY UPDATE
-                result_data = VALUES(result_data),
-                filled_template_path = VALUES(filled_template_path),
-                status = 'completed',
-                updated_at = CURRENT_TIMESTAMP
-            """, (str(self.order_id), test['test_name'], test_type, result_json, filled_path))
-            
-            self.conn.commit()
-            cursor.close()
-            _xabar("Muvaffaqiyat", "Natija saqlandi!")
-            
-            # Ro'yxatni yangilash
-            self.tests = self.get_order_tests()
-            for item in self.tests_tree.get_children():
-                self.tests_tree.delete(item)
-            for test in self.tests:
-                status = "✓ Bajarildi" if test.get('saved_result', '{}') != '{}' else "○ Kutilmoqda"
-                self.tests_tree.insert("", "end", values=(test['test_name'], status))
-                
-        except Exception as e:
-            messagebox.showerror("Xato", f"Saqlashda xato: {e}")
-            import traceback
-            traceback.print_exc()
-    
-    def create_blank(self):
-        """Yagona blanka yaratish"""
-        try:
-            output_path = generate_unified_blank(self.order_id)
-            if output_path:
-                _xabar("Muvaffaqiyat", f"Blanka yaratildi!\n{output_path}")
-                os.startfile(output_path)
-            else:
-                messagebox.showerror("Xato", "Blanka yaratishda xato!")
-        except Exception as e:
-            messagebox.showerror("Xato", f"Xato: {e}")
-            import traceback
-            traceback.print_exc()
-    
-    def save_and_print(self):
-        """Saqlash va chop etish"""
-        try:
-            # FILIAL MIJOZI: blanka yaratiladi, lekin printerga YUBORILMAYDI —
-            # bemor boshqa filialda. (Asosiy yo'l: MonoblokApp.print_results)
-            _boshqa, _fnomi = filial_mijozi_tekshir(self.order_id)
-            if _boshqa:
-                output_path = generate_unified_blank(self.order_id)
-                if output_path:
-                    threading.Thread(target=save_pdf_to_onedrive, args=(output_path,),
-                                     daemon=True).start()
-                _eslatma(
-                    "Filial analizi",
-                    f"FILIAL ANALIZI — {_fnomi}\n\n"
-                    f"✅ Blanka yaratildi, Telegram uchun PDF tayyorlanmoqda.\n"
-                    f"🖨 Qog'ozga chiqarilmadi.")
-                return
-
-            output_path = generate_unified_blank(self.order_id)
-            if output_path:
-                try:
-                    import win32api
-                    printer = get_blanka_printer()
-                    if not printer:
-                        import win32print
-                        printer = win32print.GetDefaultPrinter()
-                    win32api.ShellExecute(0, "print", output_path, f'/d:"{printer}"', ".", 0)
-                    _xabar("Muvaffaqiyat", f"Chop etilmoqda...\n{printer}")
-                except ImportError:
-                    os.startfile(output_path)
-                    _eslatma("Ma'lumot", "Blanka ochildi. Qo'lda chop eting.")
-                except Exception as e:
-                    os.startfile(output_path)
-                    _eslatma("Ma'lumot", f"Blanka ochildi. Qo'lda chop eting.\n\nXato: {e}")
-        except Exception as e:
-            messagebox.showerror("Xato", f"Chop etishda xato: {e}")
-            import traceback
-            traceback.print_exc()
 
 
 def _after_oqimga_xavfsiz(root):

@@ -12,7 +12,7 @@ import os
 import json
 
 DEFAULT = {
-    # BC-20S (gemotologiya, Mindray) — TCP
+    # BC-20S (gematologiya, Mindray) — TCP
     "bc20s_yoq": True,
     "bc20s_ip": "192.168.0.2",
     "bc20s_port": 5100,

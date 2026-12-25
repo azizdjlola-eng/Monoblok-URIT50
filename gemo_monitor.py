@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Gemotologiya (BC-20S) natija kelishini nazorat qilish.
+Gematologiya (BC-20S) natija kelishini nazorat qilish.
 
 MUAMMO (12.09.2026): analizator bilan TCP ulanish ochiq, heartbeat kelib turadi,
 lekin analizator natija yubormay qo'ygan (avtopередача o'chib qolgan). Dastur
@@ -12,9 +12,9 @@ NAZORAT QOIDALARI (alert_config.json -> "gemotologiya" bo'limi):
                 (URIT-50) natijasi ALLAQACHON kelgan, qon natijasi esa yo'q va
                 buyurtmadan `order_rule_min_age_min` (20) daqiqa o'tgan.
   2. KECHIKISH — buyurtma berilganidan `delay_alert_min` (60) daqiqa o'tdi,
-                gemotologik natija hali ham yo'q.
+                gematologik natija hali ham yo'q.
   3. ERTALAB  — `morning_check_time` (08:20) gacha bugun birorta ham
-                gemotologik natija kelmagan, vaholanki kamida
+                gematologik natija kelmagan, vaholanki kamida
                 `morning_min_age_min` (30) daqiqalik qon buyurtmasi bor.
   4. EGASIZ   — analizatordan CBC natijasi keldi va bazaga yozildi, lekin shu
                 buyurtmada "Qonning umumiy tahlili" YO'Q (qabulda qo'shilmagan
@@ -64,7 +64,7 @@ DEFAULT_CONFIG = {
     "check_interval_min": 5,
     # Qoida 2: buyurtmadan shuncha daqiqa o'tsa-yu qon natijasi yo'q — signal
     "delay_alert_min": 60,
-    # Qoida 3: shu vaqtgacha bugun birorta gemotologik natija kelmasa — signal
+    # Qoida 3: shu vaqtgacha bugun birorta gematologik natija kelmasa — signal
     "morning_check_time": "08:20",
     # Heartbeat shuncha soniyadan beri kelmagan bo'lsa — ulanish osilgan
     "heartbeat_timeout_sec": 30,
@@ -169,7 +169,7 @@ def get_connection_status(cfg=None):
     if _ct != "tcp_client":
         if not st.get("running"):
             st["heartbeat_ok"] = False
-            st["text"] = "Gemotologiya listener ISHLAMAYAPTI (oqim to'xtagan)"
+            st["text"] = "Gematologiya listener ISHLAMAYAPTI (oqim to'xtagan)"
         else:
             st["heartbeat_ok"] = True
             st["text"] = ("Server tinglayapti — analizator natija yuborganda ulanadi"
@@ -413,7 +413,7 @@ def _diagnose(o, conn_bad, arrivals, last_result_ts):
 
 
 def check(cfg=None, now=None, morning=True):
-    """Gemotologiya natija oqimini tekshiradi.
+    """Gematologiya natija oqimini tekshiradi.
 
     Qaytaradi dict:
         level    — 'ok' | 'crit'
@@ -515,7 +515,7 @@ def check(cfg=None, now=None, morning=True):
             if cnt == 0 and old_enough:
                 stats["morning_alert"] = True
                 if conn_bad:
-                    problems.append(f"Soat {mh:02d}:{mm:02d} — bugun birorta gemotologik natija yo'q "
+                    problems.append(f"Soat {mh:02d}:{mm:02d} — bugun birorta gematologik natija yo'q "
                                     f"va ULANISH NOSOZ\n      → kabel/analizator/dasturni tekshiring")
                 else:
                     problems.append(f"Soat {mh:02d}:{mm:02d} — {len(old_enough)} ta qon buyurtmasi bor, "
@@ -536,7 +536,7 @@ def check(cfg=None, now=None, morning=True):
     n_done = sum(1 for o in orders if o["cbc"])
     n_snz = sum(1 for o in orders if not o["cbc"] and o["snoozed"])
     if level == "ok":
-        summary = f"Gemotologiya: {n_done}/{len(orders)} qon natijasi kelgan"
+        summary = f"Gematologiya: {n_done}/{len(orders)} qon natijasi kelgan"
         summary += ", ulanish sog'lom" if not conn_bad else " (ulanish yo'q, kutilayotgan bemor yo'q)"
         if n_snz:
             summary += f", {n_snz} ta keyinga qoldirilgan"
@@ -549,7 +549,7 @@ def check(cfg=None, now=None, morning=True):
             bits.append(f"{n_orph} ta egasiz natija")
         if stats["conn_alert"]:
             bits.append("ULANISH NOSOZ")
-        summary = "Gemotologiya: " + (", ".join(bits) or "muammo")
+        summary = "Gematologiya: " + (", ".join(bits) or "muammo")
 
     # muammoli buyurtmalar (popup qarori shu ro'yxat bo'yicha)
     problem_ids = sorted(set([str(i) for i in stats["missing"]] +
@@ -740,6 +740,6 @@ class GemoWatcher:
 
 
 if __name__ == "__main__":
-    print("Gemotologiya natija nazorati — qo'lda tekshiruv\n")
+    print("Gematologiya natija nazorati — qo'lda tekshiruv\n")
     r = check(morning=False)
     print(format_report(r))

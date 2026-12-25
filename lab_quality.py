@@ -96,7 +96,7 @@ DEFAULT_CONFIG = {
             "106": {"name": "TTG (TSH)",        "unit": "mME/l",   "pct": 100, "abs_min": 1.0},
             "105": {"name": "Ferritin",         "unit": "ng/ml",   "pct": 80,  "abs_min": 30},
 
-            # --- Gemotologiya (CBC) ---
+            # --- Gematologiya (CBC) ---
             "27.HGB": {"name": "Gemoglobin (HGB)",   "unit": "g/l",    "pct": 15, "abs_min": 20},
             "27.RBC": {"name": "Eritrotsitlar (RBC)","unit": "10^12/l","pct": 20, "abs_min": 0.8},
             "27.PLT": {"name": "Trombotsitlar (PLT)","unit": "10^9/l", "pct": 50, "abs_min": 80},
@@ -136,7 +136,7 @@ DEFAULT_CONFIG = {
             "75":  {"name": "Fibrinogen",   "unit": "g/l",     "low": 1.0,  "high": None},
             "76":  {"name": "ACHTV",        "unit": "sek",     "low": None, "high": 100},
 
-            # --- Gemotologiya (CBC) ---
+            # --- Gematologiya (CBC) ---
             "27.HGB": {"name": "Gemoglobin (HGB)",    "unit": "g/l",    "low": 60,  "high": 200},
             "27.PLT": {"name": "Trombotsitlar (PLT)", "unit": "10^9/l", "low": 30,  "high": 1000},
             "27.WBC": {"name": "Leykotsitlar (WBC)",  "unit": "10^9/l", "low": 1.5, "high": 50},

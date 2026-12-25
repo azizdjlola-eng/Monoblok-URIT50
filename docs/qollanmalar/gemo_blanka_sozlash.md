@@ -4,7 +4,7 @@ Har laboratoriyada gematologik analizator har xil: 3-diff (Mid/Gran) yoki 5-diff
 
 ## Qayerda
 
-**Tizim Sozlamalari** → **🔵 Gemotologiya** → **🧾 Blanka ko'rinishi (nomlar, tartib, gistogramma)...**
+**Tizim Sozlamalari** → **🔵 Gematologiya** → **🧾 Blanka ko'rinishi (nomlar, tartib, gistogramma)...**
 
 ## Umumiy sozlamalar
 

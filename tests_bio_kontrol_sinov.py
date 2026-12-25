@@ -300,6 +300,29 @@ with tempfile.TemporaryDirectory() as p:
     tek("tarix ikkinchi marta", bk.tarixdan(c, [p], 7, 30, hozir=t + dt.timedelta(days=1))["yangi"], 0)
 tek("vaqti fayldan", str(c.c.execute("SELECT MIN(measured_at) FROM qc_results").fetchone()[0]), "2026-12-24 10:00:00")
 
+# ── Oylik Word hisoboti (faqat MySQL): oy bo'yicha so'rov natijalarni topadi ──
+if BAZA:
+    import types
+    from docx import Document
+    c = Ulanish()
+    for kun, q in ((1, "40"), (2, "42"), (40, "90")):       # 40 kun keyingisi boshqa oyniki
+        bk.yoz(c, natija("kon norma", [("272", q)]), dt.datetime(2026, 11, 1, 9) + dt.timedelta(days=kun))
+    asl = qc_module.__file__, os.startfile, sys.modules.get("monoblok_dastur")
+    with tempfile.TemporaryDirectory() as p:
+        qc_module.__file__, os.startfile = os.path.join(p, "qc_module.py"), lambda *_a: None
+        sys.modules["monoblok_dastur"] = types.ModuleType("monoblok_dastur")    # OneDrive'ga yuborilmaydi
+        try:
+            jad = lambda oy: [[k.text for k in r.cells] for r in Document(
+                qc_module._generate_qc_word_report_sync(7, oy)).tables[0].rows[1:]]
+            tek("noyabr hisoboti", [(r[6], r[7]) for r in jad("2026-11") if r[6] != "0"], [("2", "41.0")])
+            tek("dekabr hisoboti", [(r[6], r[7]) for r in jad("2026-12") if r[6] != "0"], [("1", "90.0")])
+            tek("natijasiz oy", [r for r in jad("2026-10") if r[6] != "0"], [])
+        finally:
+            qc_module.__file__, os.startfile = asl[:2]
+            sys.modules.pop("monoblok_dastur")
+            if asl[2]:
+                sys.modules["monoblok_dastur"] = asl[2]
+
 # ── Yorliq ──
 tek("modullar soni (12 raqam)", len(bk.code128(K)), 101)
 try:

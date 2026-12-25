@@ -80,7 +80,7 @@ def urit_raw() -> str:
 
 
 def bc20s_dat() -> str:
-    """BC-20s (gemotologiya) TXT: <asosiy>\\BC-20s\\YYYYMM\\BC-20s_*.txt"""
+    """BC-20s (gematologiya) TXT: <asosiy>\\BC-20s\\YYYYMM\\BC-20s_*.txt"""
     return _tayyor(os.path.join(asosiy_papka(), "BC-20s"))
 
 

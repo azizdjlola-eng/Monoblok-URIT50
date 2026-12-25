@@ -586,7 +586,8 @@ class TovarOyna(_Dialog):
     """Tovar pasporti: yangi (t=None) yoki tahrir."""
 
     def __init__(self, ega, t=None, kod=None, tayyor=None, ota=None, kodlar=(), bosh=False, turi=None):
-        super().__init__(ega, "Tovar: " + t["nomi"] if t else "➕ Yangi tovar", 1160, 580, ota)
+        super().__init__(ega, "Tovar: " + t["nomi"] if t else
+                         "➕ Yangi rasxodniy" if turi == "rasxodniy" else "➕ Yangi tovar", 1160, 580, ota)
         self.t, self.tayyor, self.kod = t, tayyor, kod
         t = t or {}
         q = lambda k, d="": son(t[k]) if t.get(k) is not None else d
@@ -1052,10 +1053,10 @@ class FakturaOyna(_Dialog):
         yuq.pack(side="top", fill="x", padx=14, pady=(8, 4))
         jf = ttk.Frame(self.win)
         jf.pack(side="top", fill="both", expand=True, padx=14)
-        self.tv = ega._jadval(jf, (("tr", "№", 34), ("nomi", "Fakturadagi nomi", 310), ("miqdor", "Soni", 60),
-                                   ("tovar", "Ombordagi tovar", 215), ("kiradi", "Omborga kiradi", 160),
-                                   ("narx", "1 tasi, so'm", 80), ("lot", "Lot", 80), ("srok", "Muddati", 80),
-                                   ("holat", "Holat", 270)), "nomi")
+        self.tv = ega._jadval(jf, (("tr", "№", 34), ("nomi", "Fakturadagi nomi", 225), ("miqdor", "Soni", 52),
+                                   ("tovar", "Ombordagi tovar", 205), ("kiradi", "Omborga kiradi", 135),
+                                   ("narx", "1 tasi, so'm", 80), ("lot", "Lot", 75), ("srok", "Muddati", 75),
+                                   ("holat", "Holat", 290)), "nomi")
         self.tv.bind("<<TreeviewSelect>>", lambda _e: self._tanlandi())
         self.qator_l = tk.Label(self.f, anchor="w", justify="left", wraplength=1200, font=("Arial", 10), fg="#1a5e20")
         self.qator_l.grid(row=0, column=0, columnspan=4, sticky="we")

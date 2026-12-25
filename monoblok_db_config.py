@@ -106,12 +106,12 @@ DEFAULT_CONFIG = {
         "idle_timeout": 3,             # ETX kelmasa — shuncha soniya jimlikdan keyin blok yopiladi
     },
 
-    # Gemotologiya analizatori — universal (Mindray, Genrui, Edan, Dymind, Zybio, URIT,
+    # Gematologiya analizatori — universal (Mindray, Genrui, Edan, Dymind, Zybio, URIT,
     # Dirui, Biobase, Erba, Cyan, Human, Sysmex, Diatron ...). Profillar: gemo_protokol.PROFILES.
     # Standart: Mindray BC-20S — analizator TCP SERVER (port 5100), dastur mijoz sifatida ulanadi.
     "gemotologiya": {
         "enabled": True,
-        "name": "BC-20S (Gemotologiya)",
+        "name": "BC-20S (Gematologiya)",
         "model": "mindray_bc20s",          # gemo_protokol.PROFILES kaliti
         "protocol": "auto",                # auto | hl7 | astm
         "connection_type": "tcp_client",   # tcp_client | tcp_server | serial
@@ -300,7 +300,7 @@ def save_config(cfg: dict) -> bool:
 
 
 def get_analyzer(name: str) -> dict:
-    """Bitta analizator sozlamasini qaytaradi (siydik / gemotologiya / bioximiya)."""
+    """Bitta analizator sozlamasini qaytaradi (siydik / gematologiya / bioximiya)."""
     return load_config().get(name, json.loads(json.dumps(DEFAULT_CONFIG.get(name, {}))))
 
 

@@ -1,5 +1,5 @@
 """
-Umumiy qon tahlili (gemotologiya) BLANKASI — mijozga moslash sozlamasi.
+Umumiy qon tahlili (gematologiya) BLANKASI — mijozga moslash sozlamasi.
 
 Har laboratoriyada analizator har xil (3-diff / 5-diff, qo'shimcha IG#, NRBC,
 P-LCR ...) va ko'rsatkichlar blankada har xil nomlanadi ("Monotsit + Eozinofil +
@@ -13,7 +13,7 @@ kodga yozilmaydi — shu modul orqali sozlanadi:
   • gistogramma, "Qisqa nom" ustuni, analizator qatori, sarlavha
 
 Saqlanadi: analizator_config.json → "gemo_blanka" (Tizim Sozlamalari →
-🔵 Gemotologiya → «🧾 Blanka ko'rinishi»). Yo'q bo'lsa — DEFAULT_QATORLAR
+🔵 Gematologiya → «🧾 Blanka ko'rinishi»). Yo'q bo'lsa — DEFAULT_QATORLAR
 (oldingi CBC_HEMA_ROWS bilan bir xil, blanka o'zgarmaydi).
 
 Kod (kalit) = CBC JSON kaliti = gemo_protokol.DB_NAME_MAP qiymati
@@ -306,7 +306,7 @@ def analizator_kod_xaritasi(s: dict = None) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  SOZLASH OYNASI (Tizim Sozlamalari → 🔵 Gemotologiya → «🧾 Blanka ko'rinishi»)
+#  SOZLASH OYNASI (Tizim Sozlamalari → 🔵 Gematologiya → «🧾 Blanka ko'rinishi»)
 # ─────────────────────────────────────────────────────────────────────────────
 def ochish_oyna(parent, namuna_fn=None):
     """Blanka qatorlarini tahrirlash oynasi.

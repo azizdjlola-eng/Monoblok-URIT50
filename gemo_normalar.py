@@ -1,12 +1,12 @@
 """
-Gemotologiya normalari (yosh × jins) — laboratoriyaga moslash.
+Gematologiya normalari (yosh × jins) — laboratoriyaga moslash.
 
 Standart normalar hematology_window.MULTI_REF_NORMALS da (kodda). Har laboratoriya
 o'z analizatori / reagenti normasini ishlatadi — shu modul orqali parametr bo'yicha
 almashtiriladi. Almashtirilgan parametr butunlay sozlamadagi qatorlardan olinadi,
 qolganlari standartdan.
 
-Ta'sir qiladi: gemotologiya oynasidagi ↑/↓ va Flag, blankadagi norma va rang
+Ta'sir qiladi: gematologiya oynasidagi ↑/↓ va Flag, blankadagi norma va rang
 (hammasi hematology_window.get_multi_ref orqali).
 
 Saqlanadi: bazada (markaziy_sozlama, kalit "gemo_normalar") — hamma kompyuterda bir xil.
@@ -96,7 +96,7 @@ def ochish_oyna(parent, standart: dict, qoshimcha_parametrlar=()):
         return [list(r) for r in standart.get(p, [])]
 
     win = tk.Toplevel(parent)
-    win.title("📏 Gemotologiya normalari (yosh × jins)")
+    win.title("📏 Gematologiya normalari (yosh × jins)")
     win.geometry("900x600")
     win.minsize(760, 480)
     win.transient(parent)
@@ -108,7 +108,7 @@ def ochish_oyna(parent, standart: dict, qoshimcha_parametrlar=()):
     ttk.Label(win, foreground="#555", justify=tk.LEFT, wraplength=860, text=(
         "Chapdan parametrni tanlang, o'ngda uning normalari: yosh oralig'i (yil), jins va "
         "min–max. Bemorning yoshi va jinsiga mos qator olinadi (jinsga mos qator ikkalasiga "
-        "mos qatordan ustun). O'zgartirilgan parametrlar ko'k rangda. Ta'sir: gemotologiya "
+        "mos qatordan ustun). O'zgartirilgan parametrlar ko'k rangda. Ta'sir: gematologiya "
         "oynasidagi ↑/↓ va blankadagi norma.")).pack(fill=tk.X, padx=10, pady=(8, 4))
 
     body = ttk.Frame(win)
@@ -246,8 +246,8 @@ def ochish_oyna(parent, standart: dict, qoshimcha_parametrlar=()):
 
     def _saqla():
         if saqla(s):
-            messagebox.showinfo("Saqlandi", "[OK] Gemotologiya normalari saqlandi.\n"
-                                "Gemotologiya oynasi va blankalarda darhol qo'llanadi.", parent=win)
+            messagebox.showinfo("Saqlandi", "[OK] Gematologiya normalari saqlandi.\n"
+                                "Gematologiya oynasi va blankalarda darhol qo'llanadi.", parent=win)
             win.destroy()
         else:
             messagebox.showerror("Xato", "Saqlab bo'lmadi!", parent=win)

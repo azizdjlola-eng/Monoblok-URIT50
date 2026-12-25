@@ -6,7 +6,7 @@ NIMA UCHUN: analizator LIS ga natija yubormay qo'ysa (12.09.2026 — avtопер
 o'chib qolgan), yoki ilgari LIS siz ishlagan klinikada eski natijalarni olish
 kerak bo'lsa — analizatorning o'zidan USB ga CSV eksport qilinadi va shu modul
 uni dastur tushunadigan HL7 TXT (BC-20s/YYYYMM/BC-20s_YYYYMMDD_NNN.txt) ga
-aylantiradi. Keyin hamma narsa odatdagidek: gemotologiya oynasi ko'rsatadi,
+aylantiradi. Keyin hamma narsa odatdagidek: gematologiya oynasi ko'rsatadi,
 bazaga sample_id bo'yicha saqlanadi, blankaga chiqadi.
 
 CSV xususiyatlari (Mindray BC-20S, rus interfeysi):
@@ -492,7 +492,7 @@ def plan_import(csv_paths, date_from=None, date_to=None, overwrite=False) -> lis
 def run_import(planned, save_db=False, log=print) -> dict:
     """Rejadagi 'yangi' qatorlarni TXT ga yozadi. Natija: {yozildi, db, xato}.
 
-    save_db=False (standart): BAZAGA YOZILMAYDI — faqat TXT. Gemotologiya oynasi
+    save_db=False (standart): BAZAGA YOZILMAYDI — faqat TXT. Gematologiya oynasi
     shu fayllarni ko'rsatadi; laborant kerakli bemorni (ism bo'yicha ham) topib
     "Natijani qo'shish" bilan o'zi buyurtmaga biriktiradi. Eski (LIS gacha)
     natijalarda sample ID bizning buyurtmaga mos kelmaydi — avtomatik saqlash

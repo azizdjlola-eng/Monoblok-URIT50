@@ -211,7 +211,7 @@ def ochish_oyna(parent):
     v_as = tk.BooleanVar(value=bool(ca.get("sound", True)))
     for t, v in (("Signal yoqilgan", v_ae), ("Oyna chiqsin", v_ap), ("Ovoz", v_as)):
         ttk.Checkbutton(fr3, text=t, variable=v).pack(side=tk.LEFT, padx=(0, 12))
-    ttk.Label(t3, text="Gemotologiya (kam / ko'p):", font=("Arial", 9, "bold")).pack(anchor="w")
+    ttk.Label(t3, text="Gematologiya (kam / ko'p):", font=("Arial", 9, "bold")).pack(anchor="w")
 
     def _hema_q(h):
         return [{"kod": k, "low": _fs(v.get("low")), "high": _fs(v.get("high")), "korsat": "auto"}
