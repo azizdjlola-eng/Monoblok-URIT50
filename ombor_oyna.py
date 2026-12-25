@@ -93,6 +93,17 @@ def sarf_matni(sarf):
     return " + ".join(f"{t['nomi'].split(' — ')[0]}: {son(n)} {t['birlik']}" for t, n in sarf)
 
 
+ASOS_NOMI = dict(o.SARF_ASOSLARI)
+ASOS_KALIT = {v: k for k, v in o.SARF_ASOSLARI}
+
+
+def rasx_sarfi(t):
+    """Rasxodniy sarfi: «1 bemorga ≈ 1,05 dona» yoki bemorga bog'lanmagan bo'lsa «kuniga ≈ 40 dona»."""
+    if t["bemorga"] is not None:
+        return f"1 bemorga ≈ {son(round(t['bemorga'], 2))} {t['birlik']}"
+    return f"kuniga ≈ {son(round(t['kunlik'], 1))} {t['birlik']}" if t["kunlik"] else ""
+
+
 def tovar_holati(t):
     """(matn, rang) — ro'yxatdagi holat ustuni."""
     if t["kirimsiz"]:
@@ -109,6 +120,8 @@ def tovar_holati(t):
     kun = tugash_kuni(t)
     if kun is not None and kun <= TUGASH_KUN:
         m.append(f"≈ {kun} kunda tugaydi" if kun > 0 else "Taxminan tugagan, sanab chiqing")
+    if t.get("sarf_oshdi"):
+        m.append(f"1 bemorga sarf {t['sarf_oshdi']}% oshdi")
     if (t.get("sanalmagan_kun") or 0) >= SANASH_KUN:
         m.append(f"{t['sanalmagan_kun']} kun sanalmagan")
     if t["partiyasiz"] > 0:
@@ -195,6 +208,7 @@ def bolak_holati(b, t, narx_avval=None, narx=None, faqat_narx=False, bugun=None)
 
 
 def malumot_ol(conn):
+    o.ustun_tayyorla(conn)
     # Oyna ochiq turganda sarf darhol ko'rinsin. Yoqilmagan bo'lsa hech narsa qilmaydi.
     hisob = o.tenglashtir(conn)
     cur = conn.cursor()
@@ -544,6 +558,11 @@ class TovarOyna(_Dialog):
         if not self.t and ota is None:
             self.maydon("hozir", "Hozir nechta quti bor", "", "yarim quti: 0,5. Keyin ham sanash mumkin")
         self.maydon("min_qoldiq", "Minimal qoldiq", q("min_qoldiq", "0"), "shundan kamaysa ogohlantiradi")
+        asos = self.maydon("sarf_asosi", "Nimaga ketadi", ASOS_NOMI[o.sarf_asosi(t)],
+                           "sarf shu bemorlar soniga qarab hisoblanadi", royxat=list(ASOS_KALIT))
+        self.asos_qolda = bool(t.get("sarf_asosi"))
+        asos.bind("<<ComboboxSelected>>", lambda _e: self._asos_tanlandi())
+        self.v["nomi"].trace_add("write", lambda *_: self._asos_taklif())
         self.maydon("ishlab_chiqaruvchi", "Ishlab chiqaruvchi", t.get("ishlab_chiqaruvchi"))
         self.maydon("saqlash", "Saqlash sharoiti", t.get("saqlash"), "masalan 2–8 °C")
         och = self.maydon("ochilgach", "Ochilgandan keyin", OCHILGACH if t.get("ochilgach_kun") else SROKGACHA,
@@ -588,7 +607,8 @@ class TovarOyna(_Dialog):
             return
         self._rasx = r
         self.korsat(("ishlab_chiqaruvchi", "saqlash", "ochilgach", "ochilgach_kun"), not r)
-        self.korsat(("hozir", "kunlik_sarf"), r)
+        self.korsat(("hozir", "sarf_asosi"), r)
+        self._asos_ozgardi()
         if r:
             self.ulash.f.grid_remove()
         else:
@@ -597,6 +617,20 @@ class TovarOyna(_Dialog):
             self.bosh_c.pack_forget() if r else self.bosh_c.pack(side="left")
         self.f.columnconfigure(3, weight=0 if r else 1)
         _joyla(self.win, 760 if r else 1160, 420 if r else 580)
+
+    def _asos_ozgardi(self):
+        """Kunlik sarf faqat bemorga bog'lanmagan rasxodniyda yoziladi."""
+        self.korsat(("kunlik_sarf",), self.rasx() and ASOS_KALIT.get(self.v["sarf_asosi"].get()) == "kun")
+
+    def _asos_tanlandi(self):
+        self.asos_qolda = True
+        self._asos_ozgardi()
+
+    def _asos_taklif(self):
+        """Nomi yozilganda nimaga ketishi o'zi topiladi; qo'lda tanlangani o'zgarmaydi."""
+        if not self.asos_qolda:
+            self.v["sarf_asosi"].set(ASOS_NOMI[o.sarf_asosi({"nomi": self.v["nomi"].get()})])
+            self._asos_ozgardi()
 
     def _ochilgach_ozgardi(self, _e=None):
         kunli = self.v["ochilgach"].get() == OCHILGACH
@@ -683,6 +717,10 @@ class TovarOyna(_Dialog):
         hozir, bor = m.pop("hozir", ""), o.NOL
         if self.rasx():
             m.update(ochilgach_kun="", saqlash="")
+            # Nomidan topilgani yozilmaydi (keyin qoida aniqlashsa o'zi yangilanadi), faqat qo'lda tanlangani.
+            asos = ASOS_KALIT[m.pop("sarf_asosi")] if self.asos_qolda else m.pop("sarf_asosi") and None
+            if asos != (self.t or {}).get("sarf_asosi"):
+                m["sarf_asosi"] = asos
             yangi = {}
             try:
                 bor = o.miqdor_oqi(hozir, "Quti soni", nol_mumkin=True) if hozir else o.NOL
@@ -690,6 +728,7 @@ class TovarOyna(_Dialog):
                 return self.xato(str(e), "hozir")
         else:
             m["kunlik_sarf"] = ""
+            m.pop("sarf_asosi")
 
         def fn(cur):
             if self.t:
@@ -834,7 +873,7 @@ class KirimOyna(_Dialog):
         if not matn_qolsin:
             self.v["tovar"].set(t["nomi"] if t else "")
         rasx = bool(t and rasxodniymi(t))
-        self.korsat(("kunlik_sarf",), rasx)
+        self.korsat(("kunlik_sarf",), rasx and t["asos"] == "kun")
         self.izoh["lot"].config(text="ixtiyoriy" if rasx else "qutidagi LOT yozuvi")
         self.izoh["srok"].config(text="ixtiyoriy" if rasx else "31.12.2027 yoki 08/2027")
         self.v["kunlik_sarf"].set(son(t["kunlik_sarf"]) if rasx and t["kunlik_sarf"] is not None else "")
@@ -1598,7 +1637,7 @@ class QoldiOyna(_Dialog):
         ttk.Label(self.f, text=t["nomi"], font=("Arial", 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
         m = f"Dastur hisobida: {son(t['qoldiq'])} {t['birlik']}"
         if t["turi"] == "rasxodniy" and t["taxminiy"] is not None:
-            m += f"    Taxminan qolgani: {son(round(t['taxminiy']))} {t['birlik']} (kuniga ≈ {son(round(t['kunlik'], 1))})"
+            m += f"    Taxminan qolgani: {son(round(t['taxminiy']))} {t['birlik']} ({rasx_sarfi(t)})"
         ttk.Label(self.f, text=m).grid(row=1, column=0, columnspan=3, sticky="w", pady=6)
         self._q = 2
         qutili = o._d(t["qadoqda"]) > 1
@@ -1849,7 +1888,8 @@ class Oyna:
 
     def _rasxod_yasa(self):
         """Shprits, probirka, qo'lqop, paxta: donalab yechilmaydi. Vaqti-vaqti bilan qolgani sanaladi, ikki
-        sanash orasidan kunlik sarf, undan hozir taxminan qolgani va tugash kuni chiqadi."""
+        sanash orasidagi sarf o'sha oraliqda kelgan bemorlarga bo'linadi, undan hozir taxminan qolgani va
+        tugash kuni chiqadi."""
         f = self.r_sahifa = ttk.Frame(self.nb)
         self.nb.add(f, text="🧤 Rasxodniylar")
         t = ttk.Frame(f)
@@ -1864,10 +1904,10 @@ class Oyna:
                 ttk.Button(t, text=nom, command=bilan(fn)).pack(side="left", padx=(6, 0))
             ttk.Button(t, text="➕ Yangi rasxodniy", command=lambda: self.ruxsat(
                 lambda: self._yangi_tovar(turi="rasxodniy"))).pack(side="right")
-        self.r_tv = self._jadval(f, (("nomi", "Rasxodniy", 250), ("hozir", "Hozir taxminan bor", 165),
-                                     ("kunlik", "Kuniga ketadi", 130), ("tugash", "Taxminan tugaydi", 115),
-                                     ("sanalgan", "Oxirgi sanash", 95), ("hisob", "Hisobda", 150),
-                                     ("qiymat", "Qiymati, so'm", 95), ("holat", "Holat", 200)), "nomi")
+        self.r_tv = self._jadval(f, (("nomi", "Rasxodniy", 205), ("hozir", "Hozir taxminan bor", 145),
+                                     ("asos", "Nimaga ketadi", 170), ("kunlik", "Sarfi", 160),
+                                     ("tugash", "Tugaydi", 80), ("sanalgan", "Oxirgi sanash", 90),
+                                     ("hisob", "Hisobda", 130), ("holat", "Holat", 190)), "nomi")
         if self.kiritadi:
             self.r_tv.bind("<Double-1>", lambda _e: bilan(lambda x: QoldiOyna(self, x))())
 
@@ -2036,10 +2076,10 @@ class Oyna:
                     hozir = t["qoldiq"] if t["taxminiy"] is None else t["taxminiy"]
                     r.append((t["id"], (
                         t["nomi"], "" if t["kirimsiz"] else qutilab(hozir, t),
-                        f"≈ {son(round(t['kunlik'], 1))} {t['birlik']}" if t["kunlik"] else
-                        "" if t["kirimsiz"] or t["tugagan"] else "keyingi sanashda chiqadi", sana(t["tugash"]),
+                        ASOS_NOMI[t["asos"]], rasx_sarfi(t) or
+                        ("" if t["kirimsiz"] or t["tugagan"] else "keyingi sanashda chiqadi"), sana(t["tugash"]),
                         sana(t["boshi"]), "" if t["kirimsiz"] else qutilab(t["qoldiq"], t),
-                        son(round(t["qiymat"])), holat), rang))
+                        holat), rang))
                 continue
             if (t["id"] in kodi or mos(t["nomi"], t["ishlab_chiqaruvchi"])) and (
                     rang in ("qizil", "sariq") or not self.faqat.get()):
