@@ -50,6 +50,7 @@ except Exception as _e:
 
 import gemo_protokol as _gp
 import bio_protokol as _bp
+import bio_kontrol as _bk
 
 _bio_eff = _bp.effective_config(_bio_cfg)
 ANALYZER_MODEL = _bio_eff.get("model", _bp.DEFAULT_MODEL)
@@ -336,7 +337,10 @@ def _handle_result(message: str, send, fmt: str):
         _log(f"  Noma'lum kodlar (Tahlil kodlari oynasida bog'lang): {res['unknown']}")
     save_raw(message)
     _save_inbox(message)
-    if res.get("sample_id") and res.get("name"):
+    if _bk.kontrolmi(res.get("sample_id"), res.get("name")) or not res.get("sample_id"):
+        threading.Thread(target=_kontrol_yoz, args=(res,), daemon=True).start()
+        return                                  # barkodsiz yoki kontrol — bog'lanadigan buyurtma yo'q
+    if res.get("name"):
         threading.Thread(target=_ism_tekshir, args=(res,), daemon=True).start()
     # Callback — faqat barcode bazadagi buyurtmaga mos kelsa. Xizmat rejimida callback yo'q:
     # hodisa holat fayliga yoziladi, monoblok uni o'qib ochiq bemorni yangilaydi.
@@ -385,6 +389,40 @@ def _ogoh_yoz(ev: dict) -> bool:
         except Exception as e:
             _log(f"[OGOHLANTIRISH] ism ogohlantirishi yozilmadi: {e}")
         return True
+
+
+_kontrol_lock = threading.Lock()
+
+
+def _kontrol_yoz(res: dict):
+    """Kontrol natijasi → Sifat nazorati (qc_results). Chegaradan chiqqani monoblokda oyna bo'lib chiqadi."""
+    if os.environ.get("BIO_XIZMAT_SUFFIX"):     # sinov rejimi — jonli bazaga yozilmasin
+        return
+    vaqt = datetime.now()
+    with _kontrol_lock:
+        try:
+            conn = _bk.ulan()
+            try:
+                n = _bk.yoz(conn, res, vaqt)
+                if not n:
+                    if _bk.kontrolmi(res.get("sample_id"), res.get("name")):
+                        _log(f"  [KONTROL] {res.get('name') or res.get('sample_id')}: Sifat nazoratida "
+                             f"bunday lot ochilmagan — natija yozilmadi")
+                    return
+                if not n["yangi"]:
+                    return
+                nomi = _bk.lot_nomi(n["lot"])
+                _log(f"  [KONTROL] {nomi}: " + ", ".join(
+                    f"{e['nomi']}={e['qiymat']:g}" + (f" [{e['qoida']}]" if e["qoida"] else "") for e in n["yangi"]))
+                for e in n["yangi"]:
+                    if e["holat"] == "out_of_control":
+                        _ogoh_yoz({"id": f"kontrol|{n['lot']['id']}|{e['kod']}|{e['qiymat']}", "tur": "kontrol",
+                                   "kontrol": nomi, "matn": _bk.ogoh_matni(e)})
+                _bk.ombordan_yech(conn, n)
+            finally:
+                conn.close()
+        except Exception as e:
+            _log(f"[XATO] Kontrol natijasi yozilmadi ({res.get('name') or res.get('sample_id')}): {e}")
 
 
 def _ism_tekshir(res: dict):

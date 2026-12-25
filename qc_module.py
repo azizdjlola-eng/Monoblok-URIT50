@@ -7,12 +7,16 @@ Barcha DB operatsiyalari fon thread da bajariladi (UI qotmaydi).
 """
 
 import os
+import re
 import json
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime, date, timedelta
 import threading
 import math
+
+import bio_kontrol
+from bio_kontrol import evaluate_westgard, MAQSADSIZ
 
 try:
     import mysql.connector
@@ -84,35 +88,6 @@ _root_ref = [None]  # UI thread uchun root reference
 
 
 # ══════════════════════════════════════════════════════════════════
-# WESTGARD QOIDALARI
-# ══════════════════════════════════════════════════════════════════
-def evaluate_westgard(values, target, sd):
-    if not values or sd <= 0:
-        return 'in_control', ''
-    n = len(values)
-    zs = [(v - target) / sd for v in values]
-    last_z = zs[-1]
-    if abs(last_z) > 3.0:
-        return 'out_of_control', '1-3s'
-    if abs(last_z) > 2.0:
-        if n >= 2 and abs(zs[-2]) > 2.0:
-            if (zs[-1] > 0 and zs[-2] > 0) or (zs[-1] < 0 and zs[-2] < 0):
-                return 'out_of_control', '2-2s'
-        if n >= 2 and abs(zs[-1] - zs[-2]) > 4.0:
-            return 'out_of_control', 'R-4s'
-        return 'warning', '1-2s'
-    if n >= 4:
-        last4 = zs[-4:]
-        if all(z > 1.0 for z in last4) or all(z < -1.0 for z in last4):
-            return 'out_of_control', '4-1s'
-    if n >= 10:
-        last10 = zs[-10:]
-        if all(z > 0 for z in last10) or all(z < 0 for z in last10):
-            return 'out_of_control', '10x'
-    return 'in_control', ''
-
-
-# ══════════════════════════════════════════════════════════════════
 # DB JADVALLARINI YARATISH (fon thread da)
 # ══════════════════════════════════════════════════════════════════
 def _ensure_qc_tables_sync():
@@ -166,6 +141,7 @@ def _ensure_qc_tables_sync():
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """)
         conn.commit()
+        bio_kontrol.ustun_tayyorla(conn)
         return True
     except Exception as e:
         print(f"[QC] Jadval xato: {e}")
@@ -302,6 +278,51 @@ class LJChart:
 # ══════════════════════════════════════════════════════════════════
 # ASOSIY QC OYNASI
 # ══════════════════════════════════════════════════════════════════
+def _yorliq_oynasi(parent, lot):
+    """Kontrol flakoni yorlig'i: ko'rinishi, printer va nusxa soni."""
+    from PIL import ImageTk
+    w = tk.Toplevel(parent)
+    w.title("Flakon yorlig'i")
+    w.transient(parent)
+    w.resizable(False, False)
+    f = ttk.Frame(w, padding=14)
+    f.pack()
+    w.rasm = ImageTk.PhotoImage(bio_kontrol.yorliq_rasmi(lot))
+    tk.Label(f, image=w.rasm, bd=1, relief=tk.SOLID).grid(row=0, column=0, columnspan=2, pady=(0, 10))
+    ttk.Label(f, justify=tk.LEFT, text=(
+        "Yorliqni kontrol solinadigan probirkaga yopishtiring va uni ODDIY NAMUNA kabi qo'ying\n"
+        "(analizatorning QC menyusida emas — u yerdan natija dasturga kelmaydi).\n"
+        "Skanerlanganda nomi va «Skanerda ✓» tahlillari chiqadi, natija shu yerga o'zi yoziladi.")
+              ).grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=(0, 10))
+    try:
+        import win32print
+        printerlar = [p[2] for p in win32print.EnumPrinters(
+            win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)]
+    except Exception:
+        printerlar = []
+    yorliqchi = [p for p in printerlar if re.search(r"xprinter|xp-|zebra|godex|tsc|label", p, re.I)]
+    yorliqchi.sort(key=bio_kontrol.qogoz_yuzasi)      # stiker (40×30) o'lchami sozlangani birinchi
+    ttk.Label(f, text="Printer:").grid(row=2, column=0, sticky=tk.W)
+    printer_var = tk.StringVar(value=(yorliqchi or printerlar or [""])[0])
+    ttk.Combobox(f, textvariable=printer_var, values=printerlar, state="readonly", width=42).grid(
+        row=2, column=1, sticky=tk.W, pady=3)
+    ttk.Label(f, text="Nusxa:").grid(row=3, column=0, sticky=tk.W)
+    nusxa_var = tk.StringVar(value="1")
+    ttk.Spinbox(f, from_=1, to=50, textvariable=nusxa_var, width=6).grid(row=3, column=1, sticky=tk.W, pady=3)
+
+    def chop():
+        try:
+            bio_kontrol.yorliq_chop(lot, printer_var.get(), int(nusxa_var.get()))
+        except Exception as e:
+            messagebox.showerror("Yorliq", f"Chop etilmadi:\n{e}", parent=w)
+            return
+        w.destroy()
+    tk.Button(f, text="🖨 Chop etish", command=chop, bg="#2E7D32", fg="white", font=("Arial", 11, "bold"),
+              padx=16, pady=4, cursor="hand2").grid(row=4, column=0, columnspan=2, pady=(12, 0))
+    w.bind("<Escape>", lambda e: w.destroy())
+    return w
+
+
 def open_qc_window(parent=None):
     """Sifat nazorati oynasini ochish — UI darhol ochiladi, DB fon da."""
     win = tk.Toplevel(parent)
@@ -402,6 +423,32 @@ def open_qc_window(parent=None):
                 conn.close()
         _run_in_bg(_s, lambda _: load_lots())
     ttk.Button(lot_cn_frame, text="Kontrol nomini saqlash", command=save_control_name).pack(side=tk.LEFT, padx=5)
+    ttk.Button(lot_cn_frame, text="🏷 Flakon yorlig'i", command=lambda: _yorliq_ochish()).pack(side=tk.LEFT, padx=15)
+
+    def _yorliq_ochish():
+        sel = lots_tree.selection()
+        if not sel:
+            messagebox.showwarning("Diqqat", "Avval lotni tanlang!", parent=win)
+            return
+        lid = lots_tree.item(sel[0], 'values')[0]
+        def _f():
+            conn = _db_conn()
+            if not conn:
+                return None
+            try:
+                cur = conn.cursor(dictionary=True)
+                cur.execute("SELECT * FROM qc_lots WHERE id=%s", (lid,))
+                return cur.fetchone()
+            finally:
+                conn.close()
+        def _u(lot):
+            if not lot:
+                return
+            if lot['analyzer_type'] != 'biochemistry':
+                messagebox.showinfo("Yorliq", "Shtrix-kodli yorliq faqat bioximiya kontroli uchun.", parent=win)
+                return
+            _yorliq_oynasi(win, lot)
+        _run_in_bg(_f, _u)
 
     def load_lots():
         def _fetch():
@@ -423,7 +470,7 @@ def open_qc_window(parent=None):
                 lots_tree.insert('', tk.END, values=(
                     r['id'], r['lot_number'], r['analyzer_type'],
                     r['level'], r.get('control_name', '') or '',
-                    r.get('expiry_date', ''),
+                    r.get('expiry_date') or '',
                     r.get('description', '') or '', r['created_at']
                 ))
         _run_in_bg(_fetch, _update)
@@ -432,18 +479,20 @@ def open_qc_window(parent=None):
     params_frame = ttk.LabelFrame(tab_lots, text="Lot Parametrlari (Target va SD kiritish)", padding=5)
     params_frame.pack(fill=tk.BOTH, expand=True, pady=5)
 
-    params_cols = ("ID", "Parametr", "Target (X\u0304)", "1SD", "CV%", "Birlik", "-2SD", "-1SD", "+1SD", "+2SD", "+3SD")
+    params_cols = ("ID", "Parametr", "Target (X\u0304)", "1SD", "CV%", "Birlik", "-2SD", "-1SD", "+1SD", "+2SD", "+3SD",
+                   "Skanerda")
     params_tree = ttk.Treeview(params_frame, columns=params_cols, show="headings", height=12)
     for c in params_cols:
         params_tree.heading(c, text=c)
     params_tree.column("ID", width=40)
-    params_tree.column("Parametr", width=120)
+    params_tree.column("Parametr", width=230)
     params_tree.column("Target (X\u0304)", width=90)
     params_tree.column("1SD", width=70)
     params_tree.column("CV%", width=60)
     params_tree.column("Birlik", width=70)
     for c in ("-2SD", "-1SD", "+1SD", "+2SD", "+3SD"):
         params_tree.column(c, width=70)
+    params_tree.column("Skanerda", width=75, anchor=tk.CENTER)
 
     params_scroll = ttk.Scrollbar(params_frame, orient=tk.VERTICAL, command=params_tree.yview)
     params_tree.configure(yscrollcommand=params_scroll.set)
@@ -476,12 +525,48 @@ def open_qc_window(parent=None):
                 p1 = round(t + s, 2) if t and s else ''
                 p2 = round(t + 2*s, 2) if t and s else ''
                 p3 = round(t + 3*s, 2) if t and s else ''
-                params_tree.insert('', tk.END, values=(
+                params_tree.insert('', tk.END, iid=str(r['id']), values=(
                     r['id'], r['parameter_name'],
                     t if t else '', s if s else '', cv,
-                    r['unit'] or '', m2, m1, p1, p2, p3
+                    r['unit'] or '', m2, m1, p1, p2, p3, _skaner_belgi(r)
                 ))
+            if qayta_tanla[0] and params_tree.exists(qayta_tanla[0]):
+                params_tree.selection_set(qayta_tanla[0])
+                params_tree.see(qayta_tanla[0])
+            qayta_tanla[0] = None
         _run_in_bg(_fetch, _update)
+
+    qayta_tanla = [None]          # ro'yxat yangilangach tanlanadigan qator (parametr id)
+
+    def _skaner_belgi(r):
+        kod = bio_kontrol.param_kodi(r['parameter_name'])
+        if not kod:
+            return "—"
+        return "✓" if bio_kontrol.skanerdami(kod, r) else ""
+
+    def skaner_almashtir(event=None):
+        """«Skanerda ✓» — yorliq skanerlanganda shu tahlil analizatorga yuboriladimi."""
+        sel = params_tree.selection()
+        if not sel:
+            messagebox.showwarning("Diqqat", "Parametrni tanlang!", parent=win)
+            return
+        vals = params_tree.item(sel[0], 'values')
+        if vals[11] == "—":
+            messagebox.showinfo("Skanerda", "Bu tahlil BK-280 da avtomat o'lchanmaydi.", parent=win)
+            return
+        yangi = 0 if vals[11] == "✓" else 1
+        def _s():
+            conn = _db_conn()
+            if not conn:
+                return
+            try:
+                conn.cursor().execute("UPDATE qc_lot_params SET skanerda=%s WHERE id=%s", (yangi, vals[0]))
+                conn.commit()
+            finally:
+                conn.close()
+        qayta_tanla[0] = vals[0]
+        _run_in_bg(_s, lambda _: load_params(current_lot_id[0]))
+    params_tree.bind("<Double-1>", skaner_almashtir)
 
     def on_lot_select(event):
         sel = lots_tree.selection()
@@ -493,16 +578,22 @@ def open_qc_window(parent=None):
 
     # --- Target/SD kiritish ---
     param_edit_frame = ttk.Frame(params_frame)
-    param_edit_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=5)
+    # Jadvaldan OLDIN joylanadi — aks holda o'ng chetga siqilib, tugmalar ko'rinmay qolardi
+    param_edit_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=5, before=params_tree)
 
     ttk.Label(param_edit_frame, text="Target:").pack(side=tk.LEFT, padx=3)
     target_entry_var = tk.StringVar()
-    ttk.Entry(param_edit_frame, textvariable=target_entry_var, width=12).pack(side=tk.LEFT, padx=3)
+    target_entry = ttk.Entry(param_edit_frame, textvariable=target_entry_var, width=12)
+    target_entry.pack(side=tk.LEFT, padx=3)
     ttk.Label(param_edit_frame, text="1SD:").pack(side=tk.LEFT, padx=3)
     sd_entry_var = tk.StringVar()
-    ttk.Entry(param_edit_frame, textvariable=sd_entry_var, width=12).pack(side=tk.LEFT, padx=3)
+    sd_entry = ttk.Entry(param_edit_frame, textvariable=sd_entry_var, width=12)
+    sd_entry.pack(side=tk.LEFT, padx=3)
+    target_entry.bind("<Return>", lambda e: (sd_entry.focus_set(), sd_entry.selection_range(0, tk.END)))
+    # Pasportdan ketma-ket kiritish: SD da Enter — saqlaydi va keyingi parametrga o'tadi
+    sd_entry.bind("<Return>", lambda e: save_param_values(keyingi=True))
 
-    def save_param_values():
+    def save_param_values(keyingi=False):
         sel = params_tree.selection()
         if not sel:
             messagebox.showwarning("Diqqat", "Parametrni tanlang!", parent=win)
@@ -521,12 +612,17 @@ def open_qc_window(parent=None):
             try:
                 cursor = conn.cursor()
                 cursor.execute("UPDATE qc_lot_params SET target_value=%s, sd_value=%s WHERE id=%s", (t, s, param_id))
+                bio_kontrol.qayta_baho(cursor, param_id)     # oldingi natijalar ham yangi chegara bilan
                 conn.commit()
             finally:
                 conn.close()
+        qayta_tanla[0] = (params_tree.next(sel[0]) if keyingi else "") or sel[0]
         def _done(_):
             if current_lot_id[0]:
                 load_params(current_lot_id[0])
+            if keyingi:
+                target_entry.focus_set()
+                target_entry.after(300, lambda: target_entry.selection_range(0, tk.END))
         _run_in_bg(_save, _done)
 
     ttk.Button(param_edit_frame, text="Saqlash", command=save_param_values).pack(side=tk.LEFT, padx=10)
@@ -565,6 +661,7 @@ def open_qc_window(parent=None):
                                 f"Qiymatlar maydonlarga qo'yildi. 'Saqlash' bilan tasdiqlang.", parent=win)
         _run_in_bg(_f, _u)
     ttk.Button(param_edit_frame, text="O'lchovlardan hisoblash", command=compute_target_sd).pack(side=tk.LEFT, padx=5)
+    ttk.Button(param_edit_frame, text="Skanerda ✓", command=skaner_almashtir).pack(side=tk.LEFT, padx=5)
 
     def on_param_select(event):
         sel = params_tree.selection()
@@ -856,7 +953,7 @@ def open_qc_window(parent=None):
                 res_tree.delete(item)
             for i, r in enumerate(rows, 1):
                 ws = r.get('westgard_status', 'in_control')
-                ws_d = "OK" if ws == 'in_control' else f"! {r.get('note','')}" if ws == 'warning' else f"X {r.get('note','')}"
+                ws_d = "—" if r.get('note') == MAQSADSIZ else "OK" if ws == 'in_control' else f"! {r.get('note','')}" if ws == 'warning' else f"X {r.get('note','')}"
                 tag = 'ok' if ws == 'in_control' else 'warn' if ws == 'warning' else 'fail'
                 dt = r['measured_at'].strftime("%Y-%m-%d %H:%M") if hasattr(r['measured_at'], 'strftime') else str(r['measured_at'])
                 res_tree.insert('', tk.END, values=(i, dt, float(r['measured_value']), r.get('source',''), ws_d, r.get('note','') or ''),
@@ -931,14 +1028,7 @@ def open_qc_window(parent=None):
             if lot_info['analyzer_type'] == 'hematology':
                 _import_hematology_qc(lot_id, lot_info['lot_number'], win)
             else:
-                cname = lot_info.get('control_name')
-                if cname and cname.strip():
-                    # Kontrol nomi bo'yicha (analizatorga bemor nomi bilan qo'yilgan)
-                    _import_biochemistry_qc_by_name(lot_id, lot_info['lot_number'],
-                                                    cname, win, refresh_cb=update_param_info)
-                else:
-                    # Eski usul: sample_id (barkod) == lot raqami
-                    _import_biochemistry_qc(lot_id, lot_info['lot_number'], win)
+                _import_biochemistry_qc(lot_id, bio_kontrol.lot_nomi(lot_info), win, refresh_cb=update_param_info)
 
         _run_in_bg(_do, _then)
 
@@ -1225,265 +1315,37 @@ def _import_hematology_qc(lot_id, lot_number, parent_win):
 # ══════════════════════════════════════════════════════════════════
 # BIOXIMIYA QC IMPORT
 # ══════════════════════════════════════════════════════════════════
-def _import_biochemistry_qc(lot_id, lot_number, parent_win):
-    import glob as glob_mod
-    import re as re_mod
-    # Listener (bk280_listener) ProgramData ga yozadi; eski G: yo'li — zaxira.
-    try:
-        from biochemistry_window import BK280_RAW_PATHS as _bk_yollar
-    except Exception:
-        _bk_yollar = [os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"),
-                                   "AzizMedLine", "BK280", "RAW_LOGS"),
-                      r"G:\DASTUR\URIT 50\BK280\RAW_LOGS"]
-    BK280_RAW = next((p for p in _bk_yollar if os.path.exists(p)), _bk_yollar[0])
+def _import_biochemistry_qc(lot_id, lot_nomi, parent_win, refresh_cb=None):
+    """RAW fayllardan shu lotning o'tgan natijalarini yuklash (yangi natijalar o'zi yoziladi)."""
+    kunlar = simpledialog.askinteger("Analizatordan yuklash",
+                                     "Oxirgi necha kunlik kontrol natijalari yuklansin?",
+                                     parent=parent_win, initialvalue=30, minvalue=1, maxvalue=400)
+    if not kunlar:
+        return
 
     def _do():
-        if not os.path.exists(BK280_RAW):
-            return 'no_folder'
-        today = datetime.now()
-        kecha = today - timedelta(days=1)
-        patterns = []
-        # Kunlik (YYYYMMDD, eski) va oylik (YYYYMM, listener hozir shunday) papkalar
-        for papka in (today.strftime("%Y%m%d"), kecha.strftime("%Y%m%d"),
-                      today.strftime("%Y%m"), kecha.strftime("%Y%m")):
-            for ext in ("*.hl7", "*.txt"):
-                patterns.append(os.path.join(BK280_RAW, papka, ext))
-        all_files = []
-        for pat in patterns:
-            all_files.extend(glob_mod.glob(pat))
-        all_files = list(dict.fromkeys(all_files))   # oy papkasi ikki marta qo'shilmasin
-        all_files.sort(key=os.path.getmtime, reverse=True)
-        try:
-            from biochemistry_window import LIS_CODE_MAP
-        except ImportError:
-            LIS_CODE_MAP = {}
-        found_values = {}
-        found_file = None
-        for fpath in all_files:
-            try:
-                with open(fpath, 'r', encoding='utf-8', errors='replace') as f:
-                    content = f.read()
-            except Exception:
-                continue
-            segments = re_mod.split(r'(?=MSH\|)', content)
-            for block in segments:
-                lines = block.strip().split('\n')
-                sid_found = None
-                temp = {}
-                for line in lines:
-                    line = line.strip('\r\n ')
-                    fields = line.split('|')
-                    if len(fields) < 2:
-                        continue
-                    seg = fields[0]
-                    if seg == 'OBR' and len(fields) > 2:
-                        sid = fields[2].strip()
-                        if sid == lot_number:
-                            sid_found = sid
-                    elif seg == 'OBX' and sid_found and len(fields) > 5:
-                        tc = fields[3].strip() if len(fields) > 3 else ''
-                        if '^' in tc:
-                            tc = tc.split('^')[0]
-                        vs = fields[5].strip() if len(fields) > 5 else ''
-                        tn = LIS_CODE_MAP.get(tc, tc)
-                        if vs:
-                            try:
-                                float(vs)
-                                temp[tn] = vs
-                            except ValueError:
-                                pass
-                if sid_found and temp:
-                    found_values = temp
-                    found_file = fpath
-                    break
-            if found_values:
-                break
-        if not found_values:
-            return 'not_found'
+        from biochemistry_window import BK280_RAW_PATHS
         conn = _db_conn()
         if not conn:
-            return 'no_conn'
-        imported = 0
+            return "Bazaga ulanib bo'lmadi"
         try:
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT id, parameter_name FROM qc_lot_params WHERE lot_id=%s", (lot_id,))
-            pm = {}
-            for r in cursor.fetchall():
-                pm[r['parameter_name'].upper()] = (r['id'], r['parameter_name'])
-            for tn, vs in found_values.items():
-                key = tn.upper()
-                if key not in pm:
-                    for pk in pm:
-                        if key in pk or pk in key:
-                            key = pk
-                            break
-                if key not in pm:
-                    continue
-                pid = pm[key][0]
-                val = float(vs)
-                cursor.execute("SELECT target_value, sd_value FROM qc_lot_params WHERE id=%s", (pid,))
-                pr = cursor.fetchone()
-                tgt = float(pr['target_value'] or 0) if pr else 0
-                sdd = float(pr['sd_value'] or 0) if pr else 0
-                cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s ORDER BY measured_at", (pid,))
-                prev = [float(r['measured_value']) for r in cursor.fetchall()]
-                prev.append(val)
-                st, rl = evaluate_westgard(prev, tgt, sdd) if tgt > 0 and sdd > 0 else ('in_control', '')
-                cursor.execute("INSERT INTO qc_results (lot_param_id, measured_value, source, westgard_status, note) VALUES (%s,%s,'BK-280',%s,%s)",
-                               (pid, val, st, rl or None))
-                imported += 1
-            conn.commit()
-            return f"ok:{imported}:{os.path.basename(found_file)}"
-        finally:
-            conn.close()
-
-    def _done(res):
-        if res == 'no_folder':
-            messagebox.showinfo("Ma'lumot", f"BK-280 papka topilmadi", parent=parent_win)
-        elif res == 'not_found':
-            messagebox.showinfo("Topilmadi", f"Lot '{lot_number}' uchun BK-280 natijasi topilmadi.", parent=parent_win)
-        elif res and res.startswith('ok:'):
-            parts = res.split(':')
-            messagebox.showinfo("Tayyor", f"BK-280 dan {parts[1]} ta QC natija yuklandi.\nFayl: {parts[2]}", parent=parent_win)
-    _run_in_bg(_do, _done)
-
-
-# ══════════════════════════════════════════════════════════════════
-# BIOXIMIYA QC IMPORT — KONTROL NOMI BO'YICHA (human kon norma/patologiya)
-# ══════════════════════════════════════════════════════════════════
-def _import_biochemistry_qc_by_name(lot_id, lot_number, control_name, parent_win, refresh_cb=None):
-    """
-    BK-280 RAW fayllardan kontrolni ANALIZATOR BEMOR NOMI bo'yicha topib QC ga yuklaydi.
-    Kontrollar analizatorga barkodsiz, faqat F.I.SH bilan qo'yiladi (mas: "human kon norma"),
-    shuning uchun sample_id emas, PID ismi bo'yicha qidiriladi.
-    Har bir o'lchov o'z sana-vaqti bilan saqlanadi (tarixiy backfill), takroriy import da
-    (lot_param + measured_at) bo'yicha dublikatlar o'tkazib yuboriladi.
-    """
-    cname = (control_name or '').strip().lower()
-
-    def _do():
-        if not cname:
-            return ('err', "Bu lotga kontrol nomi biriktirilmagan")
-        try:
-            import biochemistry_window as bw
-            try:
-                bw.load_db_names()  # LIS_CODE_MAP ni DB dagi haqiqiy nomlar bilan yangilash
-            except Exception:
-                pass
+            return bio_kontrol.tarixdan(conn, [p for p in BK280_RAW_PATHS if p and os.path.exists(p)], lot_id, kunlar)
         except Exception as e:
-            return ('err', f"biochemistry_window yuklanmadi: {e}")
-
-        # Barcha RAW fayllarni to'g'ridan-to'g'ri yig'amiz (load_raw_files 1000 ta bilan cheklaydi,
-        # to'liq tarix backfill uchun bu cheklovni aylanib o'tamiz)
-        import glob as _glob
-        files = []
-        for _root in getattr(bw, 'BK280_RAW_PATHS', []):
-            if _root and os.path.exists(_root):
-                files += _glob.glob(os.path.join(_root, "**", "*.txt"), recursive=True)
-                files += _glob.glob(os.path.join(_root, "*.txt"))
-        files = list(dict.fromkeys(files))  # dublikat yo'llarni olib tashlash
-        if not files:
-            return ('no_files', None)
-        files.sort(key=os.path.getmtime)  # eski→yangi
-
-        runs = []  # [(measured_at, {db_param_name: value})]
-        for fp in files:
-            try:
-                parsed = bw.parse_hl7_file(fp)
-            except Exception:
-                continue
-            for _key, info in parsed.items():
-                nm = (info.get('name') or '').replace('^', ' ').strip().lower()
-                if not nm or cname not in nm:
-                    continue
-                try:
-                    dt = datetime.strptime(info['time'], "%d.%m.%Y %H:%M")
-                except Exception:
-                    dt = datetime.fromtimestamp(os.path.getmtime(fp)).replace(second=0, microsecond=0)
-                pvals = {}
-                for _code, td in (info.get('tests') or {}).items():
-                    dnm = (td.get('name') or '').strip()
-                    raw_v = td.get('value')
-                    if not dnm or raw_v in (None, ''):
-                        continue
-                    try:
-                        pvals[dnm] = float(str(raw_v).replace(',', '.'))
-                    except (ValueError, TypeError):
-                        continue
-                if pvals:
-                    runs.append((dt, pvals))
-
-        if not runs:
-            return ('not_found', None)
-
-        conn = _db_conn()
-        if not conn:
-            return ('err', "DB ulanmadi")
-        imported = 0
-        skipped = 0
-        try:
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT id, parameter_name, target_value, sd_value FROM qc_lot_params WHERE lot_id=%s", (lot_id,))
-            pm = {}  # UPPER(param_name) → (id, target, sd)
-            for r in cursor.fetchall():
-                pm[r['parameter_name'].upper()] = (r['id'], float(r['target_value'] or 0), float(r['sd_value'] or 0))
-
-            for dt, pvals in runs:
-                for dnm, val in pvals.items():
-                    key = dnm.upper()
-                    match = pm.get(key)
-                    if not match:
-                        for pk in pm:
-                            if len(key) >= 3 and (key in pk or pk in key):
-                                match = pm[pk]
-                                break
-                    if not match:
-                        continue
-                    pid, tgt, sdd = match
-                    # Dublikat tekshiruvi: shu param + shu vaqt allaqachon bormi?
-                    cursor.execute(
-                        "SELECT id FROM qc_results WHERE lot_param_id=%s AND measured_at=%s AND source='BK-280' LIMIT 1",
-                        (pid, dt))
-                    if cursor.fetchone():
-                        skipped += 1
-                        continue
-                    cursor.execute("SELECT measured_value FROM qc_results WHERE lot_param_id=%s ORDER BY measured_at", (pid,))
-                    prev = [float(x['measured_value']) for x in cursor.fetchall()]
-                    prev.append(val)
-                    st, rl = evaluate_westgard(prev, tgt, sdd) if tgt > 0 and sdd > 0 else ('in_control', '')
-                    cursor.execute(
-                        "INSERT INTO qc_results (lot_param_id, measured_value, measured_at, source, westgard_status, note) "
-                        "VALUES (%s,%s,%s,'BK-280',%s,%s)",
-                        (pid, val, dt, st, rl or None))
-                    imported += 1
-            conn.commit()
-            return ('ok', (imported, skipped, len(runs)))
+            return str(e)
         finally:
             conn.close()
 
     def _done(res):
-        tag, data = res if isinstance(res, tuple) else ('err', res)
-        if tag == 'err':
-            messagebox.showerror("Xato", str(data), parent=parent_win)
-        elif tag == 'no_files':
-            messagebox.showinfo("Ma'lumot", "BK-280 RAW fayllari topilmadi.", parent=parent_win)
-        elif tag == 'not_found':
-            messagebox.showinfo("Topilmadi",
-                                f"'{control_name}' nomli kontrol RAW fayllarda topilmadi.\n"
-                                f"Analizatorda qo'yilgan F.I.SH bilan aynan mos kelishini tekshiring.",
-                                parent=parent_win)
-        elif tag == 'ok':
-            imp, skp, nruns = data
-            messagebox.showinfo("Tayyor",
-                                f"'{control_name}' — {nruns} ta o'lchov topildi.\n"
-                                f"Yangi qo'shildi: {imp}\n"
-                                f"Oldin mavjud (o'tkazildi): {skp}",
-                                parent=parent_win)
+        if not isinstance(res, dict):
+            messagebox.showerror("Xato", str(res), parent=parent_win)
+        elif not res["fayl"]:
+            messagebox.showinfo("Topilmadi", f"Oxirgi {kunlar} kunda «{lot_nomi}» natijasi topilmadi.\n\n"
+                                "Kontrol analizatorda ODDIY NAMUNA sifatida (yorlig'i skanerlanib yoki\n"
+                                "«kon norma» / «kon patologiya» nomi bilan) qo'yilishi kerak.", parent=parent_win)
+        else:
+            messagebox.showinfo("Tayyor", f"«{lot_nomi}»: {res['yangi']} ta yangi natija qo'shildi.", parent=parent_win)
             if refresh_cb:
-                try:
-                    refresh_cb()
-                except Exception:
-                    pass
+                refresh_cb()
     _run_in_bg(_do, _done)
 
 

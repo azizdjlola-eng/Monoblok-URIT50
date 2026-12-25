@@ -693,6 +693,12 @@ def lookup_order(sample_id: str):
         from monoblok_db_config import DB_CONFIG
         import mysql.connector
         conn = mysql.connector.connect(**DB_CONFIG)
+        import bio_kontrol                       # kontrol flakoni yorlig'i (99…) — bemor emas
+        if bio_kontrol.kod_lot(sid):
+            try:
+                return bio_kontrol.buyurtma(conn.cursor(), sid)
+            finally:
+                conn.close()
         cur = conn.cursor(dictionary=True)
         cur.execute("""
             SELECT b.id AS bemor_id, b.fish, b.yosh, b.jins, b.tugilgan_sana, b.telefon,

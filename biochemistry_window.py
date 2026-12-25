@@ -41,6 +41,7 @@ except ImportError:
 
 import royxat_qidiruv as _rq  # ro'yxatda ID/ism qidiruvi va saralash
 import bio_protokol as _bp   # universal parser (HL7/ASTM) + kod xaritasi
+import bio_kontrol            # kontrol (QC) natijasini bemordan ajratish
 
 def db_conn():
     if not DB_AVAILABLE:
@@ -459,7 +460,7 @@ def expected_lis_codes(sample_id, use_cache=True):
         _EXPECTED_DB_DOWN_UNTIL[0] = _t.time() + 60
         return None
     out = {}
-    if od:
+    if od and not od['patient'].get('kontrol_lot'):      # kontrolda «kutilmoqda» belgisi kerak emas
         model = (_bio_cfg_cached() or {}).get('model') or _bp.DEFAULT_MODEL
         cm = _bp.load_code_map()
         for t in od.get('tests', []):
@@ -615,6 +616,7 @@ def open_window(parent=None, on_import_callback=None):
     ptree.tag_configure("crit_patient_low", background="#cce0ff", foreground="#0033aa")
     # Ismi analizatorda emas, barkod orqali LIS bazasidan topilgan bemor
     ptree.tag_configure("name_from_db", foreground="#0055aa")
+    ptree.tag_configure("kontrol",      foreground="#6A1B9A")
     # Analizatordagi ism barkod egasiga mos emas — boshqa bemorning natijasi bo'lishi mumkin
     ptree.tag_configure("ism_mos_emas", background="#C62828", foreground="white",
                         font=("Arial", 9, "bold"))
@@ -788,6 +790,10 @@ def open_window(parent=None, on_import_callback=None):
         sid = str(vals[1])
         if not sid or sid not in patients_data:
             messagebox.showwarning("Diqqat", "Bemor ma'lumotlari topilmadi!")
+            return
+        if bio_kontrol.kontrolmi(patients_data[sid].get('sample_id'), patients_data[sid].get('name')):
+            _eslatma("Kontrol", "Bu kontrol natijasi — bemorga qo'shilmaydi.\n"
+                                "U «Sifat nazorati» oynasiga o'zi yoziladi.", parent=window)
             return
 
         # ── Buyurtmadagi ba'zi tahlillar hali kelmagan bo'lsa — ogohlantirish ──
@@ -1024,6 +1030,9 @@ def open_window(parent=None, on_import_callback=None):
             sid = str(vals[1])
             pdata = patients_data.get(sid)
             if not pdata:
+                continue
+            if bio_kontrol.kontrolmi(pdata.get('sample_id'), pdata.get('name')):
+                ptree.item(item, tags=("kontrol",))         # patologiya kontroli — bemor xavfi emas
                 continue
             rows = [(t.get('name', ''), t.get('value', '')) for t in pdata.get('tests', {}).values()]
             try:

@@ -349,6 +349,26 @@ va `orders.id` fallback bilan xavfli edi). RAW fayl → `biochemistry_window` �
 Kanonik kodlar (272, 236 ...) hamma joyda bir xil, shuning uchun `on_biochemistry_import` (320/321 bilirubin,
 305/245/322 revmo, 313/323/310 buyrak, 254/308 lipid) boshqa brend natijalari uchun ham ishlaydi.
 
+## Kontrol (QC) natijalari (25.12.2026)
+
+**BK-280 ning QC menyusi LIS ga hech narsa yubormaydi** (Conductor.exe IL: `Listrans` faqat `frmSampleInput`, `frmSwatchTest`,
+`frmAll` da; QC oynalarida yo'q). Shuning uchun kontrol ODDIY NAMUNA sifatida qo'yiladi. Kod: `bio_kontrol.py`.
+
+1. Sifat nazorati → lotni tanlash → «🏷 Flakon yorlig'i» → yorliqni kontrol probirkasiga yopishtirish.
+2. Probirka bemor namunasi kabi skanerlanadi: LIS «KONTROL NORMA 046» nomi va «Skanerda ✓» tahlillarini qaytaradi.
+   Standart belgi: 233, 254, 267, 272, 310, 313, 317, 323 (kundalik kontrol); lot parametrlarida o'zgartiriladi.
+3. Natija `qc_results` ga fon xizmatida o'zi yoziladi, Westgard bilan baholanadi. Chegaradan chiqsa — Natijada qizil oyna.
+4. Ombor hisobi yoqilgan va tahlilga reagent bog'langan bo'lsa — kontrolga ketgan reagent «qc» turida yechiladi.
+
+- Shtrix-kod: `99` + lot id (7 xona) + `90` + daraja, masalan `990000007901`. Lot id si o'zgarmas, shuning uchun yangi lot = yangi yorliq.
+- Barkodsiz qo'yilsa nomi bo'yicha taniladi («kon norma», «Kantrol patalogiya», «humon norma» …): HAMMA so'z tanish bo'lishi
+  shart, «Normatova Nargiza» — bemor. Shu darajadagi eng yangi ochilgan lotga yoziladi. «standart» — kalibrator, yozilmaydi.
+- Analizator har xabarda namunaning hamma eski natijalarini qayta yuboradi: bir xil qiymat ±3 kun ichida takror hisoblanadi.
+- Maqsad (Target/SD) kiritilmagan bo'lsa natija yoziladi, lekin baholanmaydi. Maqsad keyin kiritilsa oldingilari ham qayta baholanadi.
+- Eski natijalar: «Natijalar Kiritish» → «Analizatordan Yuklash» (RAW fayllardan, necha kunligi so'raladi).
+- Sinov: `python tests_bio_kontrol_sinov.py` (SQLite, jonli bazasiz).
+- Logda: `[KONTROL] KONTROL NORMA 046: Glyukoza=4.57, …`.
+
 ## Diagnostika
 - `logs/bio_YYYYMMDD.log` — `<Model> [natija] — tcp_server 0.0.0.0:8087 [auto]`, `[shtrix-kod] ... :8088`;
   `[XIZMAT] ... ishga tushdi (pid N)`, `Analizator qayta ulandi (...) — eski ulanish yopildi`.

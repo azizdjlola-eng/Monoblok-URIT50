@@ -590,9 +590,62 @@ def confirm_ism(parent, sid, analizator_ism, baza_ism, cfg=None):
         ok_tugma="Tekshirdim — natija shu bemorniki")
 
 
+def kontrol_ogohlantir(parent, items, cfg=None, ovoz=True):
+    """Kontrol chegaradan chiqdi: bloklamaydigan oyna. Kontrol natijalari 20 soniyada bittadan
+    keladi — oyna ochiq turgan bo'lsa yangi qatorlar shu oynaga qo'shiladi."""
+    if ovoz:
+        play_alert_sound(cfg or load_config())
+    try:
+        import tkinter as tk
+        w = getattr(parent, "_kontrol_ogoh", None)
+        if not (w and w.winfo_exists()):
+            w = tk.Toplevel(parent)
+            parent._kontrol_ogoh = w
+            w.kontrol_items = []
+            w.title("⛔ Sifat nazorati")
+            w.configure(bg="#FFF4F4")
+            try:
+                w.attributes("-topmost", True)
+            except Exception:
+                pass
+            tk.Label(w, text="⛔ BIOXIMIYA: KONTROL CHEGARADAN CHIQDI", bg="#C62828", fg="white",
+                     font=("Arial", 13, "bold"), padx=14, pady=10, anchor="w").pack(fill=tk.X)
+            w.matn = tk.Label(w, bg="#FFF4F4", fg="#7F1D1D", font=("Arial", 11, "bold"),
+                              justify=tk.LEFT, padx=16, pady=10)
+            w.matn.pack(anchor="w")
+            tk.Label(w, text="Shu tahlil bo'yicha bemor natijalarini berishdan oldin kontrolni qayta o'lchang.\n"
+                             "Yana chiqsa — reagent, kalibrovka va kontrol muddatini tekshiring.\n"
+                             "Grafik: «Sifat nazorati» tugmasi.",
+                     bg="#FFF4F4", font=("Arial", 10), justify=tk.LEFT, padx=16).pack(anchor="w")
+            tk.Button(w, text="Tushunarli", command=w.destroy, bg="#2E7D32", fg="white",
+                      font=("Arial", 11, "bold"), padx=16, pady=4, cursor="hand2").pack(pady=12)
+            w.bind("<Return>", lambda e: w.destroy())
+            w.bind("<Escape>", lambda e: w.destroy())
+        w.kontrol_items += items
+        guruh = {}
+        for e in w.kontrol_items:
+            guruh.setdefault(e.get("kontrol", ""), []).append("   " + e.get("matn", ""))
+        w.matn.config(text="\n\n".join(k + "\n" + "\n".join(v) for k, v in guruh.items()))
+        w.update_idletasks()
+        try:
+            px = parent.winfo_rootx() + (parent.winfo_width() - w.winfo_reqwidth()) // 2
+            py = parent.winfo_rooty() + (parent.winfo_height() - w.winfo_reqheight()) // 3
+            w.geometry(f"+{max(0, px)}+{max(0, py)}")
+        except Exception:
+            pass
+        w.lift()
+    except Exception as x:
+        print(f"[OGOHLANTIRISH] kontrol oynasi: {x}")
+
+
 def ism_ogohlantir(parent, items, cfg=None, ovoz=True):
     """Natija kelganda: bloklamaydigan, eng ustidagi qizil oyna + ovoz.
-    items: [{'tur': 'natija'|'lis', 'sid', 'no', 'analizator_ism', 'baza_ism'}]."""
+    items: [{'tur': 'natija'|'lis', 'sid', 'no', 'analizator_ism', 'baza_ism'}]
+           yoki {'tur': 'kontrol', 'kontrol', 'matn'} — Sifat nazorati, alohida oynada."""
+    kontrol = [e for e in items or [] if e.get("tur") == "kontrol"]
+    items = [e for e in items or [] if e.get("tur") != "kontrol"]
+    if kontrol:
+        kontrol_ogohlantir(parent, kontrol, cfg, ovoz=ovoz and not items)
     if not items:
         return
     if ovoz:
