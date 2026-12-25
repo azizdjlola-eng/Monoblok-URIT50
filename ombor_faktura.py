@@ -236,7 +236,9 @@ _LOTIN = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыь�
                   "a b v g d e e j z i y k l m n o p r s t u f x s ch sh sh  i  e yu ya o q g h".split(" ")))
 _LOTIN = {ord(k): v for k, v in _LOTIN.items()}
 _SINONIM = {"obshiy": "umumiy", "sv": "erkin", "svobodniy": "erkin", "vektogep": "gepatit", "vata": "paxta",
-            "perchatki": "qolqop", "nakonechniki": "uchligi", "fioletovaya": "binafsha", "i": "1", "ii": "2"}
+            "perchatki": "qolqop", "nakonechniki": "uchligi", "fioletovaya": "binafsha", "i": "1", "ii": "2",
+            "antitela": "anti", "vgs": "hcv", "treponeme": "rw", "treponema": "rw", "mochi": "siydik", "mochevie": "siydik",
+            "poloski": "poloskasi"}
 _BOSH_SOZ = {"ifa", "elisa", "reagent", "test", "nabor", "kit"}
 # Uzoq xizmat qiladigan jihoz — ombor tovari emas (taklif, odam tasdiqlaydi).
 _JIHOZ = re.compile(r"\b(штатив|дозатор|стерилизатор|термостат|центрифуга|планшет|термосумка|ящик|карандаш|микроскоп|"
@@ -249,6 +251,7 @@ def _sozlar(s):
     s = str(s).lower().translate(_LOTIN).replace("ts", "s")
     s = re.sub(r"['‘’ʻʼ`]", "", s)
     s = re.sub(r"(\d)(ml\b|(?<=\d{3})[a-z]{3})", r"\1 \2", s)      # «2мл», «12531ASPARTATE»
+    s = re.sub(r"\bsv(t[34])\b", r"sv \1", s).replace("vektogepd", "vektogep d")       # «свТ3», «ВектогепD»
     return [x for x in re.split(r"[\W_]+", s) if x]
 
 

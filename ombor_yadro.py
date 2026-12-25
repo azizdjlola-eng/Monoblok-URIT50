@@ -42,7 +42,7 @@ def _tanish(nomi, firma, birlik, qadoqda, kodlar=(), tahlil=None, sarf=None, tur
             "tahlil": tahlil, "sarf": sarf, "turi": turi, "saqlash": saqlash}
 
 
-# Laboratoriyada ishlatiladigan reagentlar (egasi yuborgan yorliq suratlari, 24.12.2026). `kodlar` —
+# Laboratoriyada ishlatiladigan reagentlar (egasi yuborgan yorliq suratlari, 24.12.2026, va fakturalar). `kodlar` —
 # kod_kaliti ko'rinishida, `tahlil` — tahlillar.nomi (faol). sarf=None: bitta tahlilga necha ml
 # ketishi analizator dasturiga bog'liq, foydalanuvchi yozadi. qadoqda=None: faqat nom taklif qilinadi.
 _VB, _X, _BS = "Vektor-Best", "XEMA", "BioSystems"
@@ -67,13 +67,64 @@ TANISH = (
     _tanish("Vitamin B12 IFA — Monobind 7625-300A", "Monobind", "test", 96, ("GTIN:00816870020365", "7625-300A"),
             "Vitamin B12 IFA", 1),
     _tanish("Temir (Iron Ferrozine) — BioSystems 21509", _BS, "ml", 300, ("GTIN:08435287155099",), "Temir Fe"),
-    _tanish("Glyukoza — BioSystems 12503", _BS, "ml", 500, ("GTIN:08435287125030",), "Glyukoza"),
+    _tanish("Glyukoza — BioSystems 12503 / 11504", _BS, "ml", 500, ("GTIN:08435287125030",), "Glyukoza"),
     _tanish("AST — BioSystems 12531", _BS, "ml", 250, ("GTIN:08435287125313",), "Aspartat aminotransferaza (AST)"),
     # Shtrix-kodi yo'q, nomidan tanlanadi. Bir tomchi ~0,1 ml; 10 flakon × 10 ml.
     _tanish("Soliklon Anti-A — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash", "0.1"),
     _tanish("Soliklon Anti-B — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash", "0.1"),
     _tanish("Soliklon Anti-D super — Mediklon", "Mediklon", "ml", 100, (), "Qon guruhi va rezus faktorini aniqlash",
             "0.1"),
+    # Quyidagilar fakturalardan (2026, 25.12.2026 da qo'shildi). Shtrix-kodi hali noma'lum: birinchi skanerda
+    # shu tovarga bog'lanadi. Nomdagi katalog raqami faktura qatorini topadi. Bitta tahlilga almashib olinadigan
+    # ikki xil qadoq BITTA tovar: alohida bo'lsa, tahlilga ulanganda ikkalasidan ham yechilardi.
+    _tanish("ALT — BioSystems 21533 / 11568", _BS, "ml", 600, (), "Alanin aminotransferaza (ALT)"),
+    _tanish("Bilirubin umumiy — BioSystems 21506", _BS, "ml", 600, (), "Bilirubin"),
+    _tanish("Bilirubin bog'langan — BioSystems 21504", _BS, "ml", 300, (), "Bilirubin"),
+    _tanish("Kreatinin — BioSystems 12502", _BS, "ml", 500, (), "Kreatinin"),
+    _tanish("Mochevina — BioSystems 21516", _BS, "ml", 600, (), "Mochevina"),
+    _tanish("Kalsiy — BioSystems 21570 / 11570", _BS, "ml", 600, (), "Kalsiy Ca"),
+    _tanish("Magniy — BioSystems 21797", _BS, "ml", 150, (), "Magniy Mg"),
+    _tanish("Umumiy oqsil — BioSystems 11572", _BS, "ml", 250, (), "Umumiy oqsil"),
+    _tanish("Albumin — BioSystems 12547", _BS, "ml", 250, (), "Albumin"),
+    _tanish("Siydik kislota — BioSystems 11521", _BS, "ml", 200, (), "Siydik kislota (Mochevaya kislota)"),
+    _tanish("Umumiy xolesterin — BioSystems 11505", _BS, "ml", 200, (), "Umumiy xolesterin (TC)"),
+    _tanish("Triglitserid — BioSystems 11528", _BS, "ml", 200, (), "Trigliserid-TG"),
+    _tanish("HDL — BioSystems 12757", _BS, "ml", 80, (), "HDL-Yuqori zichlikli lipoprotein"),
+    _tanish("LDL — BioSystems 12785", _BS, "ml", 80, (), "LDL-Past zichlikli lipoprotein"),
+    _tanish("Xolinesteraza — BioSystems 21588", _BS, "ml", 150, (), "Xolinesteraza (CHE)"),
+    _tanish("CRP avtomat — BioSystems 22921", _BS, "ml", 300, (), "REVMOPROBA to'liq (avtomat)"),
+    _tanish("RF avtomat — BioSystems 22922", _BS, "ml", 300, (), "REVMOPROBA to'liq (avtomat)"),
+    _tanish("ASLO avtomat — BioSystems 22923", _BS, "ml", 150, (), "REVMOPROBA to'liq (avtomat)"),
+    _tanish("CRP lateks (qo'lda) — 40043 / 31012", None, "test", 100, (), "REVMOPROBA to'liq (qo'lda)", 1),
+    _tanish("RF lateks (qo'lda) — 40053 / 31014", None, "test", 100, (), "REVMOPROBA to'liq (qo'lda)", 1),
+    _tanish("ASLO lateks (qo'lda) — 40063 / 31086", None, "test", 100, (), "REVMOPROBA to'liq (qo'lda)", 1),
+    _tanish("ACHTV (APTT) — 33002", None, "ml", 24, (), "KOAGULOGRAMMA to'liq"),
+    _tanish("Trombin vaqti — 34002", None, "ml", 9, (), "KOAGULOGRAMMA to'liq"),
+    _tanish("Fibrinogen — 32002", None, "ml", 10, (), "KOAGULOGRAMMA to'liq"),
+    _tanish("Lyse M-30CFL — qon analizatori uchun", None, "ml", 500, (), "Qonning umumiy tahlili", saqlash=None),
+    # Poloskalar har xil analizatorniki, buyurtmada qaysi biri ishlatilgani yozilmaydi: umumiy soni yuritiladi.
+    _tanish("Siydik poloskasi — URIT 14G / 11G, DIRUI H11, U-11", None, "dona", 100, (), "Siydikning umumiy tahlili", 1,
+            saqlash=None),
+    _tanish("HBsAg ekspress — gepatit B", None, "dona", 25, (), "Gepatit B (HBsAg, ekspress)", 1, "test", None),
+    _tanish("HCV ekspress — gepatit C", None, "dona", 25, (), "Gepatit C (HCV-Ab, ekspress)", 1, "test", None),
+    _tanish("HAV ekspress — gepatit A", None, "dona", 40, (), "Gepatit A (IgM, ekspress)", 1, "test", None),
+    _tanish("RW ekspress — sifilis", None, "dona", 25, (), "RW sifilis (ekspress)", 1, "test", None),
+    _tanish("TORCH ekspress — 5 tasi birda", None, "dona", 20, (), "TORCH test IgM va IgG (to'liq)", 1, "test", None),
+    _tanish("Pylori ekspress — Helicobacter IgG", None, "dona", 25, (), "Helicobakter pylori AB (ekspress)", 1, "test", None),
+    _tanish("TTG IFA", None, "test", 96, (), "TTG (TSH) IFA", 1),
+    _tanish("T4 erkin IFA — 96 test", None, "test", 96, (), "T4 erkin IFA", 1),
+    _tanish("AT-TPO IFA — 96 test", None, "test", 96, (), "AT-TPO IFA", 1),
+    _tanish("Vitamin D IFA", None, "test", 96, (), "Vitamin D (25-OH) IFA", 1),
+    _tanish("Askarida IFA", None, "test", 96, (), "Askarida IgG IFA", 1),
+    _tanish("Lyambliya IFA", None, "test", 96, (), "Lyambliya-antitela IFA", 1),
+    _tanish("Gepatit HBsAg IFA — Vektor-Best", _VB, "test", 96, (), "Gepatit B (HBsAg, IFA)", 1),
+    _tanish("Anti-HCV IFA — Vektor-Best", _VB, "test", 96, (), "Gepatit C (Anti-HCV, IFA)", 1),
+    _tanish("Gepatit A IgG IFA — Vektor-Best", _VB, "test", 96, (), "Gepatit A (IgG, IFA)", 1),
+    _tanish("Prolaktin IFA — 96 test", None, "test", 96, (), "Prolaktin IFA", 1),
+    _tanish("Insulin IFA — 96 test", None, "test", 96, (), "Insulin IFA", 1),
+    _tanish("XGCh IFA", None, "test", 96, (), "XGCh (Homiladorlik gormoni) IFA", 1),
+    _tanish("Pepsinogen I IFA — Vektor-Best", _VB, "test", 96, (), "Pepsinogen I (PGI) IFA", 1),
+    _tanish("Pepsinogen II IFA — Vektor-Best", _VB, "test", 96, (), "Pepsinogen II (PGII) IFA", 1),
 ) + (_tanish("Qo'lqop", None, "juft", 50, turi="rasxodniy", saqlash=None),      # 100 talik quti = 50 juft
 ) + tuple(_tanish(n, None, b, None, turi="rasxodniy", saqlash=None) for n, b in (
     ("Shprits 2 ml", "dona"), ("Shprits 5 ml", "dona"), ("Shprits 10 ml", "dona"), ("Spirt", "ml"),

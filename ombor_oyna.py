@@ -1571,7 +1571,17 @@ class SarfOyna(_Dialog):
                             [(t["id"], f"{t['nomi']}  ({t['birlik']})") for t in ega.tovarlar], self.eski,
                             lambda i: bir.get(i, ""))
         self.ulash.f.pack(fill="both", expand=True)
-        self.ulash.c.focus_set()
+        # Tanish ro'yxatda shu tahlilniki bo'lgan, hali ulanmagan tovar: nomi yozilib turadi, faqat sarfi kiritiladi.
+        shunga = {e["nomi"] for e in o.TANISH if o._nom_kalit(e["tahlil"]) == o._nom_kalit(a["nomi"])}
+        mos = [t for t in ega.tovarlar if t["nomi"] in shunga and t["id"] not in self.eski]
+        if mos:
+            ttk.Label(self.f, text="Shu tahlilning reagenti: " + ", ".join(t["nomi"] for t in mos), foreground="#555",
+                      wraplength=660).pack(anchor="w", pady=(4, 0))
+        if mos and not self.eski:
+            self.ulash.taklif(f"{mos[0]['nomi']}  ({mos[0]['birlik']})")
+            self.ulash.e.focus_set()
+        else:
+            self.ulash.c.focus_set()
 
     def _saqla(self):
         if not self.ulash.tayyormi(self.win):
@@ -1921,7 +1931,7 @@ class Oyna:
 
     def _tanish_qosh(self):
         if not messagebox.askyesno(
-                "Tanish reagentlar", "Suratlardagi reagentlar (Vektor-Best, XEMA, Monobind, BioSystems, soliklonlar) "
+                "Tanish reagentlar", "Suratlar va fakturalardagi reagentlar, ekspress testlar va siydik poloskasi "
                 "ro'yxatga qo'shiladi va tahliliga ulanadi. Qoldiq yozilmaydi: uni kirimda kiritasiz. Borlari "
                 "o'zgarmaydi.\n\nQo'shilsinmi?", parent=self.win):
             return
