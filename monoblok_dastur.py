@@ -15071,6 +15071,62 @@ class MonoblokApp:
     _IMMUNO_POLL_MS = 60_000
     _IMMUNO_NEW_HIGHLIGHT_S = 30 * 60      # yangi qator shuncha vaqt sariq turadi
 
+    # Yangi IFA ogohlantirishi (oyna o'zi ochilishi, ovoz, tugma miltillashi) — shu
+    # kompyuterda o'chirib qo'yish mumkin (mijoz so'rovi, 2026-12-25): kichik laboratoriyada
+    # hamma bir xonada, oyna ishga xalaqit beradi. Tugmadagi son va sariq qatorlar qoladi.
+    @staticmethod
+    def _immuno_ogoh_fayli():
+        return os.path.join(os.environ.get("ProgramData") or r"C:\ProgramData",
+                            "AzizMedLine", "ifa_ogohlantirish.json")
+
+    def _immuno_ogoh_yoqiqmi(self) -> bool:
+        """Fayl yo'q yoki buzuq bo'lsa — yoqiq (yangi IFA ko'rinmay qolmasin)."""
+        v = getattr(self, "_immuno_ogoh_kesh", None)
+        if v is None:
+            try:
+                with open(self._immuno_ogoh_fayli(), encoding="utf-8") as f:
+                    v = json.load(f).get("yoqiq") is not False
+            except Exception:
+                v = True
+            self._immuno_ogoh_kesh = v
+        return v
+
+    def _immuno_ogoh_yoz(self, yoqiq) -> bool:
+        """Belgi bosildi: saqlaydi. Saqlanmasa — shu ish davomida baribir amal qiladi."""
+        self._immuno_ogoh_kesh = bool(yoqiq)
+        if not yoqiq:
+            self._immuno_blink = False
+            self._imm_kutilgan_banner = None
+        yol = self._immuno_ogoh_fayli()
+        try:
+            os.makedirs(os.path.dirname(yol), exist_ok=True)
+            with open(yol, "w", encoding="utf-8") as f:
+                json.dump({"yoqiq": bool(yoqiq)}, f)
+            return True
+        except OSError as e:
+            print(f"[OGOHLANTIRISH] {IMMUNO_LABEL} ogohlantirish sozlamasi saqlanmadi: {e}")
+            return False
+
+    def _immuno_ogoh_bosildi(self):
+        yoqiq = bool(self._imm_ogoh.get())
+        if not self._immuno_ogoh_yoz(yoqiq):
+            messagebox.showwarning("Saqlanmadi", "Tanlov faylga yozilmadi: dastur qayta ochilguncha "
+                                   "amal qiladi, keyin yana belgilash kerak bo'ladi.", parent=self._immuno_win)
+        if not yoqiq:
+            self._imm_banner_fr.pack_forget()
+        self._immuno_tugma_yoz()
+
+    def _immuno_tugma_yoz(self):
+        """Tugma matni: soni, kutilayotgani; ogohlantirish o'chiq bo'lsa 🔕 (esdan chiqmasin)."""
+        btn = getattr(self, "immuno_btn", None)
+        if btn is None:
+            return
+        jami, kutil = getattr(self, "_immuno_son", (0, 0))
+        txt = f"🔬 {IMMUNO_LABEL}"
+        if jami:
+            txt += f" {jami}" + (f" · ⏳{kutil}" if kutil else " ✅")
+        btn.config(text=txt + ("" if self._immuno_ogoh_yoqiqmi() else " 🔕"))
+
     def _immuno_fetch_today(self):
         """Bugungi IFA buyurtmalari (fon oqimida chaqiriladi). Xato bo'lsa None."""
         today = datetime.now().date()
@@ -15118,10 +15174,8 @@ class MonoblokApp:
                 rows = res["rows"]
                 imm = [d for o in rows for _n, d, g in o["tests"] if g == IMMUNO_SAMPLE]
                 kutil = sum(1 for d in imm if not d)
-                txt = f"🔬 {IMMUNO_LABEL}"
-                if imm:
-                    txt += f" {len(imm)}" + (f" · ⏳{kutil}" if kutil else " ✅")
-                self.immuno_btn.config(text=txt)
+                self._immuno_son = (len(imm), kutil)
+                self._immuno_tugma_yoz()
 
                 bugun = datetime.now().date()
                 birinchi = (getattr(self, "_immuno_seen", None) is None
@@ -15175,6 +15229,8 @@ class MonoblokApp:
         banner = (f"🔔 YANGI {IMMUNO_LABEL} ({datetime.now().strftime('%H:%M')}):  "
                   + ";   ".join(bo_laklar))
         print(f"[{IMMUNO_LABEL}] {banner}")
+        if not self._immuno_ogoh_yoqiqmi():
+            return                          # o'chirilgan: oyna, ovoz va miltillash yo'q
 
         self._immuno_blink = True
         self._immuno_blink_step(0)
@@ -15251,6 +15307,13 @@ class MonoblokApp:
         top.pack(fill=tk.X)
         tk.Label(top, text=f"🔬 {IMMUNO_LABEL} tahlillari", bg=self._IMMUNO_BG, fg="white",
                  font=("Arial", 14, "bold")).pack(side=tk.LEFT)
+        # Tepada: pastdagi qator kichik ekranda (1280) to'lib qoladi
+        self._imm_ogoh = tk.BooleanVar(value=self._immuno_ogoh_yoqiqmi())
+        tk.Checkbutton(top, text=f"🔔 Yangi {IMMUNO_LABEL} kelganda oyna o'zi ochilsin",
+                       variable=self._imm_ogoh, command=self._immuno_ogoh_bosildi,
+                       bg=self._IMMUNO_BG, fg="white", selectcolor="#4A148C",
+                       activebackground=self._IMMUNO_BG, activeforeground="white",
+                       font=("Arial", 10, "bold"), cursor="hand2").pack(side=tk.RIGHT)
         self._imm_summary = tk.StringVar(value="")
         tk.Label(top, textvariable=self._imm_summary, bg=self._IMMUNO_BG, fg="white",
                  font=("Arial", 11, "bold")).pack(side=tk.LEFT, padx=25)
