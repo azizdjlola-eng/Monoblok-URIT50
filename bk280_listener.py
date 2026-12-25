@@ -825,7 +825,7 @@ _mutex_handle = None
 def _kod_mtime() -> float:
     base = os.path.dirname(os.path.abspath(__file__))
     m = 0.0
-    for n in ("bk280_listener.py", "bio_protokol.py", "gemo_protokol.py"):
+    for n in ("bk280_listener.py", "bio_protokol.py", "bio_kontrol.py", "gemo_protokol.py"):
         try:
             m = max(m, os.path.getmtime(os.path.join(base, n)))
         except OSError:
