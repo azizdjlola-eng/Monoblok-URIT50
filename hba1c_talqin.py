@@ -15,7 +15,8 @@ import re
 
 from pepsinogen_talqin import chegara, son
 
-NORMA = "4.0–5.9"
+NORMA = "4.0-5.9"
+_ESKI_STANDART = "4.0-6.0"       # 1.0.86 gacha katalogdagi norma — 6.0 ham norma, ham prediabet edi
 DIABET = 6.5
 ENG_KAM, ENG_KOP = 3.0, 20.0      # shundan tashqarisi — xato yozilgan yoki boshqa birlik (mmol/mol)
 
@@ -139,6 +140,22 @@ def oraliqlar(norma=NORMA):
                     f"{a}–{b}" if p < oxiri else a, IZOHLAR[PREDIABET]))
     out.append((XOS, f"{DIABET:.1f} va yuqori", f"{ortacha_qand(DIABET)} va yuqori", IZOHLAR[XOS]))
     return out
+
+
+def _yozuv(norma):
+    return str(norma or "").replace("–", "-").replace(",", ".").replace(" ", "")
+
+
+def bazadagi_norma(satrlar, hozirgi=NORMA):
+    """Bazadagi (tahlillar_norma) va natija oynasidagi norma bir xil bo'lsin — qaysi biri qoladi.
+    satrlar: [(id, nomi, norma)]. Bazada mijozning o'z normasi bo'lsa — o'sha; eski standart, bo'sh
+    yoki tushunarsiz bo'lsa — hozirgi. Laborator tahlil satri ekspressdan ustun."""
+    for _i, nomi, norma in sorted(satrlar, key=lambda q: "ekspress" in str(q[1]).lower()):
+        lo, hi = chegara(norma)
+        if lo is None or hi is None or not lo < hi < DIABET or _yozuv(norma) == _yozuv(_ESKI_STANDART):
+            continue
+        return hozirgi if _yozuv(norma) == _yozuv(hozirgi) else str(norma).strip()
+    return hozirgi
 
 
 def maxsus_bemor(bemor, yosh=None) -> bool:

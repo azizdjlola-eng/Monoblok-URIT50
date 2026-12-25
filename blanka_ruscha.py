@@ -80,6 +80,7 @@ TARJIMA = {
     "UMUMIY SIYDIK TAHLILI": "ОБЩИЙ АНАЛИЗ МОЧИ",
     "IMMUNOFERMENT ANALIZLAR": "ИММУНОФЕРМЕНТНЫЕ АНАЛИЗЫ (ИФА)",
     "EKSPRESS TESTLAR NATIJALARI": "РЕЗУЛЬТАТЫ ЭКСПРЕСС-ТЕСТОВ",
+    "GEMATOLOGIK TEKSHIRUVLAR": "ГЕМАТОЛОГИЧЕСКИЕ ИССЛЕДОВАНИЯ",
     "GEMOTOLOGIK TEKSHIRUVLAR": "ГЕМАТОЛОГИЧЕСКИЕ ИССЛЕДОВАНИЯ",
     "BOSHQA TESTLAR": "ДРУГИЕ ТЕСТЫ",
     "KOAGULOGRAMMA": "КОАГУЛОГРАММА",

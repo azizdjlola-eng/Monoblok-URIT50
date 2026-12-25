@@ -57,6 +57,48 @@ tekshir("bola / homilador", [hb.maxsus_bemor(b) for b in (
     {"yosh": 10}, {"yosh": 30, "homiladorlik_hafta": 20}, {"yosh": 30, "cycle_note": "Homilador"},
     {"yosh": 18}, {"yosh": None}, {})], [True, True, True, False, False, False])
 
+# ── Bazadagi norma bilan tenglashtirish ─────────────────────────────────────
+BAZA = {}
+
+
+class _Kur:
+    def execute(self, q, p=None):
+        if q.startswith("UPDATE"):
+            BAZA[p[1]][1] = p[0]
+
+    def fetchall(self):
+        return [(i, n, x) for i, (n, x) in BAZA.items()]
+
+    def close(self):
+        pass
+
+
+class _Ul:
+    cursor = lambda self: _Kur()
+    commit = lambda self: None
+
+
+def tenglash(lab, eks, soz=""):
+    SOZ.clear()
+    if soz:
+        SOZ.update(mj.norma_qoy({}, "hba1c", {"hba1c": [soz]}))
+    BAZA.clear()
+    BAZA.update({2: ["HbA1c ekspress-test", eks], 1: ["Glikirlangan gemoglobin (HbA1c)", lab],
+                 3: ["Gemoglobin", "120-160"]})
+    m.db_conn = lambda: _Ul()
+    m.hba1c_normasini_tenglashtir()
+    m.db_conn = lambda: None
+    return BAZA[1][1], BAZA[2][1], BAZA[3][1], m._hba1c_norma()
+
+
+H = "120-160"
+tekshir("eski standart yangilanadi", tenglash("4.0-6.0", "4,0 – 6,0"), (hb.NORMA, hb.NORMA, H, hb.NORMA))
+tekshir("mijozning o'z normasi saqlanadi", tenglash("4.0-5.6", "4.0-6.0"), ("4.0-5.6", "4.0-5.6", H, "4.0-5.6"))
+tekshir("oynada yozilgan norma eski standartdan ustun", tenglash("4.0-6.0", "", "4.0-5.7"), ("4.0-5.7", "4.0-5.7", H, "4.0-5.7"))
+tekshir("tushunarsiz / xavfli norma olinmaydi", tenglash("Manfiy", "4-7"), (hb.NORMA, hb.NORMA, H, hb.NORMA))
+SOZ.clear()
+tekshir("saqlash ilgagi ulangan", len(mj.SAQLANGACH), 1)
+
 # ── Blanka ──────────────────────────────────────────────────────────────────
 KATTA = {"fish": "Misol Uchun", "jins": "Erkak", "yosh": 26, "tugilgan_sana": "2000-01-01",
          "sana_vaqt": "2026-12-25 09:00", "sample_id": "261225130096"}
@@ -82,7 +124,7 @@ def jadval(doc, bosh):
 d = blanka([A1C], {1: "6.5"})
 s = matn(d)
 tekshir("blanka: natija jadvali", jadval(d, "Tahlil nomi")[1:],
-        [["Glikirlangan gemoglobin (HbA1c)", "6.5 ↑", "4.0–5.9", "%"], [hb.ORTACHA, "7.8", "–", "mmol/l"]])
+        [["Glikirlangan gemoglobin (HbA1c)", "6.5 ↑", "4.0-5.9", "%"], [hb.ORTACHA, "7.8", "–", "mmol/l"]])
 tekshir("blanka: bemor qatori belgilangan", [r[2] for r in jadval(d, "HbA1c, %")[1:]],
         ["Norma", "Prediabet: diabet xavfi yuqori", "Qandli diabetga xos daraja" + hb.BELGI])
 tekshir("blanka: xulosa va izoh", (hb.XULOSA[hb.XOS] in s, hb.IZOH in s), (True, True))
@@ -99,7 +141,7 @@ for nom, b in (("bola", {**KATTA, "tugilgan_sana": "2015-01-01", "yosh": 11}),
     tekshir(f"{nom}: xulosasiz", ("6.5 ↑" in s, "XULOSA" in s, hb.ORTACHA in s, hb.IZOH_MAXSUS in s),
             (True, False, False, True))
 s = matn(blanka([A1C], {1: "gemoliz"}))
-tekshir("matnli natija oddiy jadvalda qoladi", ("gemoliz" in s, hb.JADVAL_SARLAVHA in s, "GEMOTOLOGIK" in s), (True, False, True))
+tekshir("matnli natija oddiy jadvalda qoladi", ("gemoliz" in s, hb.JADVAL_SARLAVHA in s, "GEMATOLOGIK" in s), (True, False, True))
 ESR = {"id": 2, "tahlil_id": 5, "nomi": "Retikulotsitlar", "test_type": "GEM"}
 d = blanka([A1C, ESR], {1: "6.5", 2: "1.1"})
 tekshir("boshqa tahlil bilan: HbA1c bir marta", (matn(d).count("6.5 ↑"), "Retikulotsitlar" in matn(d)), (1, True))
@@ -110,7 +152,7 @@ tekshir("ekspress ham shu ko'rinishda", ("HbA1c ekspress-test" in s, "EKSPRESS T
 OLDINGI[77] = {"qiymat": "7.4", "sana": "2026-09-20"}
 q = jadval(blanka([A1C], {1: "6.5"}), "Tahlil nomi")
 tekshir("oldingi natija ustuni", (q[0][2], q[1]), ("Oldingi natija\n(20.09.2026)",
-                                                  ["Glikirlangan gemoglobin (HbA1c)", "6.5 ↑", "7.4 ↑", "4.0–5.9", "%"]))
+                                                  ["Glikirlangan gemoglobin (HbA1c)", "6.5 ↑", "7.4 ↑", "4.0-5.9", "%"]))
 OLDINGI.clear()
 
 # ── Ruscha ──────────────────────────────────────────────────────────────────
@@ -172,7 +214,7 @@ def bos(dl, soz):
 
 
 dl, e, t = och("6.5")
-tekshir("oyna: qiymat, qand, xulosa", (e.get(), "7.8" in t(), hb.XULOSA[hb.XOS] in t(), "4.0–5.9" in t()),
+tekshir("oyna: qiymat, qand, xulosa", (e.get(), "7.8" in t(), hb.XULOSA[hb.XOS] in t(), "4.0-5.9" in t()),
         ("6.5", True, True, True))
 e.delete(0, "end")
 e.insert(0, "5,8")

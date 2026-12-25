@@ -269,7 +269,7 @@ except Exception:
 IMMUNO_SAMPLE = "IFA"
 
 GROUP_NAMES = {
-    "GEM": "GEMOTOLOGIK TEKSHIRUVLAR",
+    "GEM": "GEMATOLOGIK TEKSHIRUVLAR",
     "BIO": "QONNING BIOKIMYOVIY TAHLILI",
     "URINE": "UMUMIY SIYDIK TAHLILI",
     "IFA": "IMMUNOFERMENT ANALIZLAR",
@@ -278,7 +278,7 @@ GROUP_NAMES = {
 }
 
 GROUP_DISPLAY = {
-    "GEM": "GEMOTOLOGIK",
+    "GEM": "GEMATOLOGIK",
     "BIO": "BIOXIMIK",
     "URINE": "SIYDIK",
     "IFA": "IFA",
@@ -2820,6 +2820,53 @@ def _hba1c_norma() -> str:
     return _mj.normalar('hba1c')['hba1c'][0]
 
 
+def _hba1c_satrlar(cur):
+    cur.execute("SELECT id, tahlil_nomi, norma FROM tahlillar_norma "
+                "WHERE tahlil_nomi LIKE '%A1c%' OR tahlil_nomi LIKE '%emoglobin%' OR tahlil_nomi LIKE '%емоглобин%'")
+    return [r for r in cur.fetchall() if _is_hba1c_test(r[1])]
+
+
+def hba1c_normasini_bazaga(norma=None) -> int:
+    """tahlillar_norma dagi HbA1c normasi = natija oynasidagi norma (Vrach kabineti va katalog
+    ham shuni ko'rsatadi). Qaytadi: o'zgargan satrlar soni."""
+    conn = db_conn()
+    if not conn:
+        return 0
+    norma, n = norma or _hba1c_norma(), 0
+    cur = conn.cursor()
+    try:
+        for _id, _nomi, eski in _hba1c_satrlar(cur):
+            if (eski or '') != norma:
+                cur.execute("UPDATE tahlillar_norma SET norma=%s WHERE id=%s", (norma, _id))
+                n += 1
+        conn.commit()
+    finally:
+        cur.close()
+    return n
+
+
+def hba1c_normasini_tenglashtir():
+    """Dastur ochilganda: eski standart (4.0-6.0) yangisiga o'tadi, mijozning o'z normasi saqlanadi."""
+    conn = db_conn()
+    if not conn:
+        return
+    cur = conn.cursor()
+    try:
+        satrlar = _hba1c_satrlar(cur)
+    finally:
+        cur.close()
+    if not satrlar:
+        return
+    hozirgi = _hba1c_norma()
+    norma = _hb.bazadagi_norma(satrlar, hozirgi)
+    if norma != hozirgi and not _mj.saqla(_mj.norma_qoy(_mj.sozlama(force=True), 'hba1c', {'hba1c': [norma]})):
+        return
+    hba1c_normasini_bazaga(norma)
+
+
+_mj.SAQLANGACH.append(lambda _s: hba1c_normasini_bazaga())
+
+
 def _hba1c_ajrat(tests, test_results):
     """(HbA1c natijasi son bo'lgan tahlillar, qolganlari). Natijasi yo'q yoki matn bo'lsa —
     avvalgidek oddiy jadvalda qoladi."""
@@ -3132,7 +3179,7 @@ def create_torch_table_in_doc(doc, result_json, order_info):
 
 def get_group_name_from_db(guruh_code: str) -> str:
     group_names = {
-        "GEM": "GEMOTOLOGIK TEKSHIRUVLAR",
+        "GEM": "GEMATOLOGIK TEKSHIRUVLAR",
         "BIO": "QONNING BIOKIMYOVIY TAHLILI",
         "URINE": "UMUMIY SIYDIK TAHLILI",
         "IFA": "IMMUNOFERMENT ANALIZLAR",
@@ -9148,7 +9195,7 @@ def generate_unified_blank(order_id):
                 handled.add(tn)
         remaining = [r for r in results_without_template if (r.get('test_name') or '').strip() not in handled]
         if remaining:
-            # Guruh bo'yicha: GEMOTOLOGIK, BIOXIMIK, KOAGULOGRAMMA, IFA, BOSHQA, SIYDIK
+            # Guruh bo'yicha: GEMATOLOGIK, BIOXIMIK, KOAGULOGRAMMA, IFA, BOSHQA, SIYDIK
             group_order = [
                 ("GEM",   ""),
                 ("BIO",   "QONNING BIOKIMYOVIY TAHLILI"),
@@ -31398,5 +31445,9 @@ if __name__ == "__main__":
             print(f"[norma_seed] {_nn} norma bazaga ko'chirildi")
     except Exception as _ne:
         print(f"[norma_seed] o'tkazildi: {_ne}")
+    try:
+        hba1c_normasini_tenglashtir()
+    except Exception as _he:
+        print(f"[HbA1c] norma tenglashtirilmadi: {_he}")
     main()
  

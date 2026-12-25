@@ -18,6 +18,7 @@ KALIT = "maxsus_jadvallar"
 KORSAT = {"auto": "Doim", "yashirin": "Yashirin"}
 REESTR = {}            # jadval -> {nomi, qatorlar, nom_i, kalit_i, norma_i, norma_nomlari, son_i}
 _KESH = {"mtime": None, "cfg": None}
+SAQLANGACH = []        # saqlangandan keyin chaqiriladi: fn(sozlama)
 
 
 def royxat(jadval, nomi, qatorlar, nom_i=0, kalit_i=1, norma_i=(), norma_nomlari=(), son_i=None,
@@ -58,7 +59,13 @@ def sozlama(force=False) -> dict:
 
 def saqla(s: dict) -> bool:
     import markaziy_sozlama as _ms
-    return _ms.modul_saqla(KALIT, _toza, s, _KESH)
+    ok = _ms.modul_saqla(KALIT, _toza, s, _KESH)
+    for fn in SAQLANGACH if ok else ():
+        try:
+            fn(s)
+        except Exception as e:
+            print(f"[OGOHLANTIRISH] maxsus_jadval saqlangach: {e}")
+    return ok
 
 
 def _son(matn):
