@@ -30,6 +30,7 @@ TURLAR = {
     "lipid": ("Lipid spektri", "lipid paneli (TC, HDL, LDL, TG + hisoblangan)"),
     "buyrak": ("Buyrak paneli", "buyrak paneli (mochevina, kreatinin ... + GFR)"),
     "gtt": ("Glyukozaga tolerantlik testi (GTT)", "GTT jadvali"),
+    "hba1c": ("Glikirlangan gemoglobin (HbA1c)", "o'rtacha qand, izoh jadvali va xulosa"),
     "hav_combo": ("Gepatit A (IgM va IgG, ekspress)", "IgM + IgG + Xulosa qatorlari"),
     "revmo_avto": ("Revmoproba to'liq (avtomat)", "RF + CRP + ASLO analizatordan, bitta jadval"),
     "revmo_qolda": ("Revmoproba (qo'lda)", "RF + CRP + ASLO qo'lda kiritiladi"),

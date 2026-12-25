@@ -216,6 +216,7 @@ import bio_blanka as _bb
 import yosh_matni as _ym   # chaqaloq yoshi kun/oy bilan + bilirubin chaqaloq normasi
 import norma_jadval as _nj  # yosh/jins jadvali normasi: tanlash va blanka ko'rinishi (2026-12-18)
 import pepsinogen_talqin as _pt  # pepsinogen xulosasi («ehtimoli», tashxis emas)
+import hba1c_talqin as _hb     # HbA1c izohi: o'rtacha qand, oraliqlar, xulosa
 import maxsus_jadval as _mj   # maxsus jadvallar (Nechiporenko, Spermogramma ...) nom/norma sozlamasi
 import funksiya_paketlari as _pkt   # litsenziya paketi (Start/Standart/Pro) — modul yoqilganmi
 LIPID_PANEL_MEMBER_IDS = set(_bb.panel_azolari('lipid'))
@@ -1565,6 +1566,10 @@ def get_test_norma(test_name: str, jins: str = "", guruh: str = "", yosh: int = 
     if not test_name and not tahlil_id:
         return {"norma": "-", "unit": "", "type": "text"}
     test_name_clean = (test_name or '').strip()
+    if _is_hba1c_test(test_name_clean):     # norma o'z oynasidan (blankadagi bilan bir manba)
+        _n = _hba1c_norma()
+        _lo, _hi = _pt.chegara(_n)
+        return {"norma": _n, "unit": "%", "type": "numeric", "bold_hints": [], "min": _lo, "max": _hi}
     if test_name_clean and is_categorical_test(test_name_clean):
         return {"norma": "Har qanday qiymat norma hisoblanadi", "unit": "", "type": "categorical"}
     # tahlil_id bo'lmasa — oynadan kelgan norma birinchi (eski xatti-harakat)
@@ -2800,6 +2805,132 @@ def create_gtt_table_in_doc(doc, result_json, order_info):
             _set_para_spacing(xp, 0, 0, line_spacing=1.0)
             _add_run_tnr(xp, xulosa_short, 11, bold=True, color_rgb=xul_color)
 
+    doc.add_paragraph()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  HbA1c — GLIKIRLANGAN GEMOGLOBIN: natija, o'rtacha qand, izoh jadvali, xulosa (2026-12-25)
+# ─────────────────────────────────────────────────────────────────────────────
+HBA1C_ROWS = [("hba1c", _hb.NOMI, _hb.NORMA, "%")]
+_mj.royxat('hba1c', "HbA1c", HBA1C_ROWS, nom_i=1, kalit_i=0, norma_i=(2,), strelka_i=(2,))
+
+
+def _hba1c_norma() -> str:
+    """Hozirgi norma — «✏ Normani o'zgartirish» da yozilgani, bo'lmasa standart."""
+    return _mj.normalar('hba1c')['hba1c'][0]
+
+
+def _hba1c_ajrat(tests, test_results):
+    """(HbA1c natijasi son bo'lgan tahlillar, qolganlari). Natijasi yo'q yoki matn bo'lsa —
+    avvalgidek oddiy jadvalda qoladi."""
+    bor, qolgan = [], []
+    for t in tests:
+        ok = _is_hba1c_test(t.get('nomi', '')) and \
+            _hb.qiymat(_format_result_value((test_results or {}).get(t.get('id')))) is not None
+        (bor if ok else qolgan).append(t)
+    return bor, qolgan
+
+
+def create_hba1c_table_in_doc(doc, result_raw, order_info, test_name=None, tahlil_id=None, group="GEM"):
+    """HbA1c bo'limi. Bola va homiladorda — faqat natija, norma va eslatma."""
+    norma = _hba1c_norma()
+    val = _format_result_value(result_raw).replace(',', '.').replace('%', '').strip()
+    kod_nomi = next((r[1] for r in _mj.moslash('hba1c', HBA1C_ROWS)), _hb.NOMI)
+    nomi = kod_nomi if kod_nomi != _hb.NOMI else (test_name or _hb.NOMI)
+    maxsus = _hb.maxsus_bemor(order_info, _bemor_norma_konteksti(order_info)[1])
+
+    def rang_fn(v):
+        d = _hb.daraja(v, norma)
+        if d == _hb.PAST:
+            return RGBColor(0x00, 0x00, 0xFF), ' \u2193'
+        if d in (_hb.PREDIABET, _hb.XOS):
+            return RGBColor(0xFF, 0x00, 0x00), ' \u2191'
+        return None, ''
+
+    boshi = len(doc.paragraphs)
+    heading = doc.add_paragraph()
+    heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _set_para_spacing(heading, 0, 0, line_spacing=1.0)
+    _add_run_tnr(heading, _hb.SARLAVHA, 14, bold=True, color_rgb=_group_title_rgb())
+
+    prev = _oldingi_topish(order_info, tahlil_id=tahlil_id, nomi=test_name) if _oldingi_yoqilganmi(group) else None
+    prev_sana = _oldingi_umumiy_sana([prev]) if prev else None
+    table = doc.add_table(rows=1, cols=5 if prev else 4)
+    table.style = 'Table Grid'
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    widths = [7.0, 4.0, 4.0, 4.0]
+    _apply_table_widths(table, _oldingi_kengliklar(widths) if prev else widths)
+    headers = ["Tahlil nomi", "Natija", "Norma", "O'lchov birligi"]
+    if prev:
+        headers.insert(2, None)
+    for cell, hdr in zip(table.rows[0].cells, headers):
+        _set_cell_shading(cell, TABLE_HEADER_HEX)
+        if hdr is None:
+            _oldingi_sarlavha_yoz(cell, prev_sana)
+        else:
+            _cell_write(cell, hdr, bold=True)
+
+    def qator(nom, natija, norma_t, birlik, qalin, rang=None):
+        row = table.add_row()
+        _keep_row_together(row)
+        c = row.cells
+        _cell_write(c[0], nom, bold=qalin, align=WD_ALIGN_PARAGRAPH.LEFT)
+        p = c[1].paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _set_para_spacing(p, 0, 0, line_spacing=1)
+        _add_run_tnr(p, natija, 11, bold=True, color_rgb=rang)
+        _cell_write(c[-2], norma_t)
+        _cell_write(c[-1], birlik)
+        return c
+
+    rang, strelka = rang_fn(val)
+    c = qator(nomi, val + strelka, norma, "%", True, rang)
+    if prev:
+        _oldingi_katak_yoz(c[2], prev, prev_sana, rang_fn=rang_fn)
+
+    jadvallar = [table]
+    if not maxsus:
+        qator(_hb.ORTACHA, _hb.ortacha_qand(val), "\u2013", "mmol/l", False)
+
+        h2 = doc.add_paragraph()
+        h2.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        _set_para_spacing(h2, 6, 2, line_spacing=1.0)
+        _add_run_tnr(h2, _hb.JADVAL_SARLAVHA, 11, bold=True)
+        t2 = doc.add_table(rows=1, cols=3)
+        t2.style = 'Table Grid'
+        t2.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _apply_table_widths(t2, [4.0, 5.0, 10.0])
+        for cell, hdr in zip(t2.rows[0].cells, _hb.USTUNLAR):
+            _set_cell_shading(cell, TABLE_HEADER_HEX)
+            _cell_write(cell, hdr, bold=True)
+        d = _hb.daraja(val, norma)
+        for kod, a1c, qand, izoh in _hb.oraliqlar(norma):
+            meniki = kod == d
+            row = t2.add_row()
+            _keep_row_together(row)
+            _cell_write(row.cells[0], a1c, bold=meniki)
+            _cell_write(row.cells[1], qand, bold=meniki)
+            p = row.cells[2].paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            _set_para_spacing(p, 0, 0, line_spacing=1)
+            _add_run_tnr(p, izoh + (_hb.BELGI if meniki else ""), 11, bold=meniki,
+                         color_rgb=RGBColor.from_string(_hb.RANG_HEX[kod]))
+            if meniki:
+                for cell in row.cells:
+                    _set_cell_shading(cell, _hb.FON_HEX[kod])
+        jadvallar.append(t2)
+        xp = doc.add_paragraph()
+        xp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        _set_para_spacing(xp, 4, 0, line_spacing=1.0)
+        _add_run_tnr(xp, _hb.XULOSA[d], 11, bold=True, color_rgb=RGBColor.from_string(_hb.RANG_HEX[d]))
+
+    # Bo'lim ikki sahifaga bo'linib ketmasin (oxirgi izohgacha)
+    for p in doc.paragraphs[boshi:] + [p for t in jadvallar for r in t.rows for c in r.cells for p in c.paragraphs]:
+        p.paragraph_format.keep_with_next = True
+    ip = doc.add_paragraph()
+    ip.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    _set_para_spacing(ip, 2, 0, line_spacing=1.0)
+    _add_run_tnr(ip, _hb.IZOH_MAXSUS if maxsus else _hb.IZOH, 9, color_rgb=RGBColor(0x55, 0x55, 0x55))
     doc.add_paragraph()
 
 
@@ -5416,6 +5547,10 @@ def _is_gtt_test(test_name: str) -> bool:
     """Glyukozaga tolerantlik testi (GTT) ekanligini tekshirish."""
     return _tt.tekshir('gtt', test_name, _nom_gtt)
 
+def _is_hba1c_test(test_name: str) -> bool:
+    """Glikirlangan gemoglobin (HbA1c), laborator yoki ekspress."""
+    return _tt.tekshir('hba1c', test_name, _hb.nomi_mos)
+
 def _sonlar(matn):
     return [float(x.replace(',', '.')) for x in re.findall(r'\d+(?:[.,]\d+)?', str(matn or ''))]
 
@@ -7575,6 +7710,12 @@ def create_unified_blank(order_id: int, order_info: dict, organized: dict, test_
                 create_simple_table_for_tests(doc, tests_for_template, order_info, test_results)
             is_first_section = False
     if organized['by_group']:
+        hba1c_tests = []                # (guruh, tahlil)
+        _guruhlar = {}
+        for _g, _tl in organized['by_group'].items():
+            _hbt, _guruhlar[_g] = _hba1c_ajrat(_tl, test_results)
+            hba1c_tests += [(_g, _t) for _t in _hbt]
+        organized = {**organized, 'by_group': _guruhlar}
         # EXPRESS guruhini alohida ko'rsatish
         express_tests = organized['by_group'].get('EXPRESS', [])
         if express_tests:
@@ -7867,6 +8008,10 @@ def create_unified_blank(order_id: int, order_info: dict, organized: dict, test_
                                 create_qondan_mazok_table_in_doc(doc, _mj, order_info)
                                 break
                     is_first_section = False
+        for _g, _t in hba1c_tests:
+            create_hba1c_table_in_doc(doc, test_results.get(_t.get('id')), order_info,
+                                      _t.get('nomi'), _t.get('tahlil_id'), _g)
+            is_first_section = False
     try:
         add_page_footer_to_doc(doc, order_info)
     except Exception as e:
@@ -8857,6 +9002,15 @@ def generate_unified_blank(order_id):
                         break
 
         # Siydikning umumiy tahlili (URIT-50) — group_order loopida URINE guruhi sifatida ko'rsatiladi
+
+        # HbA1c — o'z bo'limida (natijasi son bo'lsa)
+        _hb_r = [r for r in results_without_template if _is_hba1c_test((r.get('test_name') or '').strip())
+                 and _hb.qiymat(_format_result_value(r.get('result_data'))) is not None]
+        for r in _hb_r:
+            _hb_nom = (r.get('test_name') or '').strip()
+            create_hba1c_table_in_doc(doc, r.get('result_data'), order_info, _hb_nom,
+                                      name_to_tahlil_id.get(_hb_nom))
+        results_without_template = [r for r in results_without_template if r not in _hb_r]
 
         # Maxsus jadval dialoglari uchun Word generatsiyasi
         _SPECIAL_KEYS = [
@@ -17516,6 +17670,8 @@ Sana: {_sana_fmt}"""
 
             # Kesh yordamida norma oluvchi ichki funksiya (DB so'rovi YO'Q)
             def _get_norma_fast(tn):
+                if _is_hba1c_test(tn):
+                    return {"norma": _hba1c_norma(), "unit": "%", "type": "numeric"}
                 if is_categorical_test(tn):
                     return {"norma": "Har qanday qiymat norma hisoblanadi",
                             "unit": "", "type": "categorical"}
@@ -18224,6 +18380,8 @@ Sana: {_sana_fmt}"""
             return ('nechiporenko',)
         if _is_gtt_test(t):
             return ('gtt',)
+        if _is_hba1c_test(t):
+            return ('hba1c',)
         if 'spermogramma' in t:
             return ('spermogramma',)
         if any(k in t for k in ['urologik', 'mujskoy', 'erkaklar']):
@@ -18832,6 +18990,9 @@ Sana: {_sana_fmt}"""
         # 2e2. GTT — Glyukozaga tolerantlik testi
         if _is_gtt_test(test_name_lower):
             self.show_gtt_form(test_id, test_name, test_data)
+            return
+        if _is_hba1c_test(test_name_lower):
+            self.show_hba1c_form(test_id, test_name, test_data)
             return
         # 2f. Spermogramma
         if 'spermogramma' in test_name_lower:
@@ -21634,7 +21795,7 @@ Sana: {_sana_fmt}"""
                      'spermogramma', 'torch', 'urologik', 'mujskoy', 'erkaklar', 'mazok',
                      'surtma', 'ginekolog', 'uzi', 'узи', 'revmoproba', 'bilirubin',
                      'koagulogramma', 'koagul', 'protrombin', 'prothrombin', 'pt/mno')
-        if any(k in tn for k in FORM_KEYS) or _is_gtt_test(tn):
+        if any(k in tn for k in FORM_KEYS) or _is_gtt_test(tn) or _is_hba1c_test(tn):
             return self.NATIJA_HINT_FORM_BIO if _is_bio else self.NATIJA_HINT_FORM
         # 3) Oddiy — to'g'ridan-to'g'ri yoziladi (bioximiya bo'lsa analizatordan ham)
         return self.NATIJA_HINT_BIO if _is_bio else self.NATIJA_HINT_TEXT
@@ -21947,6 +22108,9 @@ Sana: {_sana_fmt}"""
         if _is_gtt_test(tname_lower):
             self.show_gtt_form(test_id, test_name, test_data)
             return
+        if _is_hba1c_test(tname_lower):
+            self.show_hba1c_form(test_id, test_name, test_data)
+            return
         if 'spermogramma' in tname_lower:
             self.show_spermogramma_form(test_id, test_name, test_data)
             return
@@ -22074,6 +22238,9 @@ Sana: {_sana_fmt}"""
             return
         if _is_gtt_test(test_name_lower):
             self.show_gtt_form(test_id, test_name, test_data)
+            return
+        if _is_hba1c_test(test_name_lower):
+            self.show_hba1c_form(test_id, test_name, test_data)
             return
         if 'spermogramma' in test_name_lower:
             self.show_spermogramma_form(test_id, test_name, test_data)
@@ -24718,6 +24885,96 @@ Sana: {_sana_fmt}"""
             if isinstance(w, tk.Entry)
         ] else None)
 
+    def show_hba1c_form(self, test_id, test_name, test_data):
+        """HbA1c natijasini kiritish: foiz yoziladi, o'rtacha qand va xulosa o'zi chiqadi.
+        Bazaga oddiy son saqlanadi (analizatordan kelgani kabi)."""
+        eski = _format_result_value(self.test_results.get(test_id, ''))
+        maxsus = _hb.maxsus_bemor(self.current_bemor_data,
+                                  bemor_yosh_malumoti(self.current_bemor_data or {})[0])
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("HbA1c \u2014 Natija kiritish")
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+
+        tk.Label(dialog, text=_hb.SARLAVHA, font=("Times New Roman", 13, "bold"),
+                 fg="#27ae60", pady=8).pack()
+
+        f = tk.Frame(dialog, padx=15)
+        f.pack(fill="x")
+        for col, (text, w) in enumerate((("Ko'rsatkich", 34), ("Natija", 12), ("Norma", 12), ("Birlik", 9))):
+            tk.Label(f, text=text, font=("Arial", 9, "bold"), relief="groove", width=w, pady=4,
+                     bg="#b0c4de").grid(row=0, column=col, sticky="nsew", padx=1, pady=1)
+
+        def _katak(r, c, text="", anchor="center", **k):
+            lb = tk.Label(f, text=text, font=("Arial", 10), relief="groove", anchor=anchor, padx=5, pady=5, **k)
+            lb.grid(row=r, column=c, sticky="nsew", padx=1, pady=1)
+            return lb
+
+        _katak(1, 0, "HbA1c", "w")
+        var = tk.StringVar(dialog, value=eski)
+        ent = tk.Entry(f, textvariable=var, font=("Arial", 12, "bold"), width=10, justify="center", bg="#FFFBE6")
+        ent.grid(row=1, column=1, sticky="nsew", padx=1, pady=1)
+        norma_lbl = {("hba1c", 0): _katak(1, 2)}
+        _katak(1, 3, "%")
+        _katak(2, 0, "O'rtacha qand, 2\u20133 oy (hisoblangan)", "w")
+        qand_lbl = _katak(2, 1)
+        _katak(2, 2, "\u2013")
+        _katak(2, 3, "mmol/l")
+
+        xulosa_lbl = tk.Label(dialog, font=("Arial", 10, "bold"), wraplength=520, justify="left",
+                              anchor="w", height=3)
+        xulosa_lbl.pack(fill="x", padx=15, pady=(8, 0))
+
+        def _yangila(*_a):
+            v, norma = var.get(), _hba1c_norma()
+            d = _hb.daraja(v, norma)
+            ent.config(fg={"past": "#0000FF", "prediabet": "#FF0000", "diabet": "#FF0000"}.get(d, "#000000"))
+            qand_lbl.config(text="" if maxsus else _hb.ortacha_qand(v))
+            if d and maxsus:
+                xulosa_lbl.config(text=_hb.IZOH_MAXSUS, fg="#555")
+            elif d:
+                xulosa_lbl.config(text=_hb.XULOSA[d], fg="#" + _hb.RANG_HEX[d])
+            elif _pt.son(v) is not None:
+                xulosa_lbl.config(text="Bu son HbA1c foiziga o'xshamaydi. Natijani foizda yozing (masalan 6.5).",
+                                  fg="#c62828")
+            else:
+                xulosa_lbl.config(text="Natija yozilgach xulosa shu yerda chiqadi.", fg="#555")
+
+        def _normani_qoy():
+            self._maxsus_normani_qoy('hba1c', norma_lbl)
+            _yangila()
+
+        var.trace_add('write', _yangila)
+        _normani_qoy()
+
+        def saqlash():
+            v = var.get().strip().replace(',', '.').replace('%', '').strip()
+            if v and _pt.son(v) is not None and _hb.qiymat(v) is None and not messagebox.askyesno(
+                    "HbA1c", f"\u00ab{v}\u00bb HbA1c foiziga o'xshamaydi. Baribir saqlansinmi?", parent=dialog):
+                return
+            if v:
+                self._save_test_result_to_tree(test_id, v, v)
+            else:
+                self.test_results.pop(test_id, None)
+                self._forget_pending_result(test_id)
+            dialog.destroy()
+            self.load_tests()
+            self.status_var.set("HbA1c natijasi kiritildi \u2014 bazaga saqlash uchun F2")
+
+        btn = tk.Frame(dialog, pady=10)
+        btn.pack(fill="x")
+        tk.Button(btn, text="\u2714 Saqlash (Enter)", command=saqlash, bg="#28a745", fg="white",
+                  font=("Arial", 11, "bold"), width=16, pady=5).pack(side="left", padx=(15, 8))
+        tk.Button(btn, text="Bekor (Esc)", command=dialog.destroy, bg="#dc3545", fg="white",
+                  font=("Arial", 11), width=11, pady=5).pack(side="left")
+        self._norma_tugma(btn, dialog, test_name, _normani_qoy, side="right", padx=15)
+        dialog.bind('<Return>', lambda e: saqlash())
+        dialog.bind('<Escape>', lambda e: dialog.destroy())
+        dialog.grab_set()
+        ent.focus_set()
+        ent.select_range(0, tk.END)
+
     # ─────────────────────────────────────────────────────────────────────────
     #  SPERMOGRAMMA
     # ─────────────────────────────────────────────────────────────────────────
@@ -27030,7 +27287,7 @@ Sana: {_sana_fmt}"""
                    command=lambda: _tt.ochish_oyna(dialog, eski_qoidalar={
                        'gemo_cbc': _nom_cbc, 'siydik_umumiy': _nom_siydik_umumiy,
                        'bilirubin': _nom_bilirubin, 'lipid': _nom_lipid, 'buyrak': _nom_buyrak,
-                       'gtt': _nom_gtt, 'hav_combo': _nom_hav_combo, 'revmo_avto': _nom_revmo_avto,
+                       'gtt': _nom_gtt, 'hba1c': _hb.nomi_mos, 'hav_combo': _nom_hav_combo, 'revmo_avto': _nom_revmo_avto,
                        'revmo_qolda': _nom_revmo_qolda, 'qondan_mazok': _nom_qondan_mazok})
                    ).pack(anchor="w")
         ttk.Label(tab_tt, justify=tk.LEFT, wraplength=620, text=(
@@ -27575,7 +27832,7 @@ Sana: {_sana_fmt}"""
         def _turlar_holati(kat):
             nom_qoida = {'gemo_cbc': _nom_cbc, 'siydik_umumiy': _nom_siydik_umumiy,
                          'bilirubin': _nom_bilirubin, 'lipid': _nom_lipid, 'buyrak': _nom_buyrak,
-                         'gtt': _nom_gtt, 'hav_combo': _nom_hav_combo, 'revmo_avto': _nom_revmo_avto,
+                         'gtt': _nom_gtt, 'hba1c': _hb.nomi_mos, 'hav_combo': _nom_hav_combo, 'revmo_avto': _nom_revmo_avto,
                          'revmo_qolda': _nom_revmo_qolda, 'qondan_mazok': _nom_qondan_mazok}
             bog = _tt.sozlama(force=True)
             out = {}
@@ -27674,7 +27931,7 @@ Sana: {_sana_fmt}"""
             {"nomi": "Maxsus tahlillarni katalogga bog'lash", "tekshir": t_turlar,
              "ochish": lambda: _tt.ochish_oyna(p, eski_qoidalar={
                  'gemo_cbc': _nom_cbc, 'siydik_umumiy': _nom_siydik_umumiy, 'bilirubin': _nom_bilirubin,
-                 'lipid': _nom_lipid, 'buyrak': _nom_buyrak, 'gtt': _nom_gtt, 'hav_combo': _nom_hav_combo,
+                 'lipid': _nom_lipid, 'buyrak': _nom_buyrak, 'gtt': _nom_gtt, 'hba1c': _hb.nomi_mos, 'hav_combo': _nom_hav_combo,
                  'revmo_avto': _nom_revmo_avto, 'revmo_qolda': _nom_revmo_qolda,
                  'qondan_mazok': _nom_qondan_mazok})},
             {"nomi": "Panel a'zolarining tahlil ID lari (Lipid, Buyrak)", "tekshir": t_panel,

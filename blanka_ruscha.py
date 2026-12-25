@@ -540,6 +540,12 @@ try:
     TARJIMA.update(_PEPSINOGEN_RU)
 except ImportError:
     pass
+try:
+    from hba1c_talqin import RUSCHA as _HBA1C_RU, ruscha as _hba1c_ruscha   # HbA1c izohi
+    TARJIMA.update(_HBA1C_RU)
+except ImportError:
+    def _hba1c_ruscha(_matn):
+        return None
 
 _TARJIMA_N = {_norm(k): v for k, v in TARJIMA.items()}
 _PREFIKS_N = sorted(((_norm(k), v) for k, v in PREFIKS.items()),
@@ -567,7 +573,7 @@ def tarjima(matn):
             ru = _TARJIMA_N.get(n[: -len(suf)].strip())
             if ru:
                 return ru
-    return None
+    return _hba1c_ruscha(matn)
 
 
 def _prefiks_tarjima(matn):
