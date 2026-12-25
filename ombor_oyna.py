@@ -72,11 +72,54 @@ def tugash_kuni(t, bugun=None):
 
 
 def tugash_matni(t):
-    """Prognoz ustuni: «≈ 12.01.2027»; rasxodniyda hozir taxminan qolgani ham."""
+    """Prognoz ustuni: «≈ 12.01.2027 (84 test)» — qavsda hozir taxminan qolgani, hisobdagidan farq qilsa."""
     if not t.get("tugash"):
-        return ""
-    return f"≈ {sana(t['tugash'])}" + (f" ({son(round(t['taxminiy']))} {t['birlik']})"
-                                       if t["turi"] == "rasxodniy" else "")
+        if t["turi"] not in ("reagent", "test") or t["kirimsiz"] or t["tugagan"] or t["ulangan"] or t["tahlilga"]:
+            return ""
+        return "sarfi noma'lum, qolganini sanang"
+    farqli = round(t["taxminiy"]) != round(t["qoldiq"])
+    return f"≈ {sana(t['tugash'])}" + (f" ({son(round(t['taxminiy']))} {t['birlik']})" if farqli else "")
+
+
+def ogohlar(tovarlar):
+    """Tugagan, kam qolgan yoki TUGASH_KUN ichida tugaydigan reagent va testlar (rasxodniysiz)."""
+    return [t for t in tovarlar if not rasxodniymi(t) and not t["kirimsiz"] and (
+        t["tugagan"] or t["kam"] or (tugash_kuni(t) is not None and tugash_kuni(t) <= TUGASH_KUN))]
+
+
+def belgi_kuzat(root, db, tugma, matn, har=3600):
+    """Natija oynasidagi «📦 Ombor» tugmasiga tugayotgan reagentlar sonini yozadi: «📦 Ombor ⚠3».
+    Bazani ish oqimi o'qiydi, tugmaga faqat asosiy oqim tegadi. Ombor yuritilmasa tugma o'zgarmaydi."""
+    natija = {}
+
+    def ish():
+        try:
+            conn = db()
+            try:
+                cur = conn.cursor()
+                natija["n"] = len(ogohlar(o.tovarlar(cur)))
+                cur.close()
+            finally:
+                conn.close()
+        except Exception as e:
+            natija["n"] = None
+            print(f"[DEBUG] ombor belgisi: {e}")
+
+    def boshla():
+        natija.clear()
+        threading.Thread(target=ish, daemon=True).start()
+        root.after(1000, kut)
+
+    def kut():
+        if "n" not in natija:
+            return root.after(1000, kut)
+        try:
+            if natija["n"] is not None:
+                tugma.config(text=f"{matn} ⚠{natija['n']}" if natija["n"] else matn)
+        except tk.TclError:
+            return                          # tugma yopilgan
+        root.after(har * 1000, boshla)
+    root.after(8000, boshla)
 
 
 def rasxodniymi(t):
@@ -102,6 +145,11 @@ def rasx_sarfi(t):
     if t["bemorga"] is not None:
         return f"1 bemorga ≈ {son(round(t['bemorga'], 2))} {t['birlik']}"
     return f"kuniga ≈ {son(round(t['kunlik'], 1))} {t['birlik']}" if t["kunlik"] else ""
+
+
+def tahlil_sarfi(t):
+    """Tahlilga ulanmagan reagentda sanashdan topilgan sarf: «1 tahlilga ≈ 0,32 ml»."""
+    return f"1 tahlilga ≈ {son(round(t['tahlilga'], 3))} {t['birlik']}" if t["tahlilga"] else ""
 
 
 def tovar_holati(t):
@@ -1636,8 +1684,9 @@ class QoldiOyna(_Dialog):
         self.t = t
         ttk.Label(self.f, text=t["nomi"], font=("Arial", 11, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
         m = f"Dastur hisobida: {son(t['qoldiq'])} {t['birlik']}"
-        if t["turi"] == "rasxodniy" and t["taxminiy"] is not None:
-            m += f"    Taxminan qolgani: {son(round(t['taxminiy']))} {t['birlik']} ({rasx_sarfi(t)})"
+        if t["taxminiy"] is not None:
+            sarf = rasx_sarfi(t) if rasxodniymi(t) else tahlil_sarfi(t)
+            m += f"    Taxminan qolgani: {son(round(t['taxminiy']))} {t['birlik']}" + (f" ({sarf})" if sarf else "")
         ttk.Label(self.f, text=m).grid(row=1, column=0, columnspan=3, sticky="w", pady=6)
         self._q = 2
         qutili = o._d(t["qadoqda"]) > 1
@@ -1776,6 +1825,9 @@ class SarfOyna(_Dialog):
                       wraplength=660).pack(anchor="w", pady=(4, 0))
         if mos and not self.eski:
             self.ulash.taklif(f"{mos[0]['nomi']}  ({mos[0]['birlik']})")
+            if mos[0]["tahlilga"]:
+                self.ulash.sarf.set(son(round(mos[0]["tahlilga"], 3)))
+                self.ulash.xato_l.config(text="Sarfi sanashdan hisoblandi, tekshirib «Qo'shish» ni bosing.")
             self.ulash.e.focus_set()
         else:
             self.ulash.c.focus_set()

@@ -14034,12 +14034,14 @@ class MonoblokApp:
         # 📦 Ombor — chiqim shu yerda, laboratoriya ichida qilinadi (egasi, 2026-12-24).
         # Ombor bitta, asosiy laboratoriyada — filialda tugma yo'q.
         if self._ombor_kerakmi():
-            ttk.Button(
-                left_buttons,
-                text="📦 Ombor",
-                command=self.open_ombor,
-                width=10
-            ).pack(side=tk.LEFT, padx=2)
+            self.ombor_btn = ttk.Button(left_buttons, text="📦 Ombor", command=self.open_ombor, width=12)
+            self.ombor_btn.pack(side=tk.LEFT, padx=2)
+            # Tugayotgan reagentlar soni: «📦 Ombor ⚠3» (egasi, 2026-12-25). Soatiga bir marta yangilanadi.
+            try:
+                import ombor_oyna
+                ombor_oyna.belgi_kuzat(self.root, self._create_fresh_connection, self.ombor_btn, "📦 Ombor")
+            except Exception as e:
+                print(f"[DEBUG] ombor belgisi: {e}")
 
         ttk.Button(
             left_buttons,

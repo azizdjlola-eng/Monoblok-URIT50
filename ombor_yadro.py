@@ -937,7 +937,7 @@ def qolgani(cur, tovar_id, qolgan, kim=None, sabab=None):
     if farq < 0:
         p = max(ps or hammasi, key=lambda x: x["id"])
         _harakat(cur, t["id"], p["id"], "inventar", -farq, p["birlik_narx"], sabab=sabab, kim=kim)
-    elif not farq and tur == "rasxod":      # son o'zgarmagan: sanalgan kuni baribir kerak, sarf shundan chiqadi
+    elif not farq:                          # son o'zgarmagan: sanalgan kuni baribir kerak, sarf shundan chiqadi
         _harakat(cur, t["id"], max(ps or hammasi, key=lambda x: x["id"])["id"], tur, NOL, sabab=sabab, kim=kim)
     qol = farq
     for p in ps:
@@ -970,23 +970,23 @@ def idishlar(gem, bio, ifa, coag, urine, test):
 
 
 class Oqim:
-    """Tashriflar oqimi: berilgan vaqt oralig'ida nechta bemorga umumiy qon, zardob... kerak bo'lgan."""
+    """Oqim: berilgan vaqt oralig'ida nechta bemorga umumiy qon, zardob... kerak bo'lgan yoki nechta tahlil qilingan."""
 
-    def __init__(self, tashriflar, bugun):
-        """tashriflar: [(vaqt, {asos, ...}), ...]"""
-        self.vaqtlar = {k: sorted(v for v, a in tashriflar if k in a) for k, _ in SARF_ASOSLARI}
+    def __init__(self, vaqtlar, bugun, birinchi=None):
+        """vaqtlar: {kalit: [vaqt, ...]}; birinchi — bazadagi eng birinchi buyurtma vaqti."""
+        self.vaqtlar = {k: sorted(v) for k, v in vaqtlar.items()}
+        self.birinchi = birinchi or min((x[0] for x in self.vaqtlar.values() if x), default=None)
         self.bugun = datetime.datetime.combine(bugun, datetime.time())
 
     def soni(self, asos, dan, gacha=None):
-        v = self.vaqtlar[asos]
+        v = self.vaqtlar.get(asos, [])
         return (len(v) if gacha is None else bisect.bisect_right(v, gacha)) - bisect.bisect_right(v, dan)
 
     def kunlik(self, asos):
         """Oxirgi 28 kunda (to'rt hafta: dushanba ham, yakshanba ham teng kiradi) kuniga o'rtacha."""
         dan = self.bugun - datetime.timedelta(days=28)
-        v = [x for x in self.vaqtlar[asos] if dan <= x < self.bugun]
-        birinchi = min((x[0] for x in self.vaqtlar.values() if x), default=self.bugun)
-        kun = min(28, (self.bugun.date() - birinchi.date()).days)
+        v = [x for x in self.vaqtlar.get(asos, []) if dan <= x < self.bugun]
+        kun = min(28, (self.bugun.date() - (self.birinchi or self.bugun).date()).days)
         return Decimal(len(v)) / kun if kun > 0 else NOL
 
 
@@ -999,13 +999,27 @@ def oqim_ol(cur, dan, bugun):
     ich = {k: ",".join(map(str, v)) or "0" for k, v in guruh.items()}
     bormi = ", ".join(f"MAX(CASE WHEN oi.tahlil_id IN ({ich[k]}) THEN 1 ELSE 0 END) AS {k.lower()}_bor"
                       for k in ich if k != "BIO")
-    return Oqim([(_vaqt(r["vaqt"]), idishlar(int(r["gem_bor"] or 0), int(r["bio_soni"] or 0), int(r["ifa_bor"] or 0),
+    tashriflar = [(_vaqt(r["vaqt"]), idishlar(int(r["gem_bor"] or 0), int(r["bio_soni"] or 0), int(r["ifa_bor"] or 0),
                                              int(r["coag_bor"] or 0), int(r["urine_bor"] or 0), int(r["test_bor"] or 0)))
                  for r in _q(cur, f"""SELECT MIN(o.sana_vaqt) AS vaqt, {bormi},
                        COUNT(DISTINCT CASE WHEN oi.tahlil_id IN ({ich['BIO']}) THEN oi.tahlil_id END) AS bio_soni
                      FROM orders o JOIN order_items oi ON oi.order_id = o.id
                      WHERE o.status <> 'cancelled' AND o.sana_vaqt >= %s
-                     GROUP BY o.bemor_id, DATE(o.sana_vaqt)""", (dan,))], bugun)
+                     GROUP BY o.bemor_id, DATE(o.sana_vaqt)""", (dan,))]
+    return Oqim({k: [v for v, a in tashriflar if k in a] for k, _ in SARF_ASOSLARI}, bugun)
+
+
+def tahlil_oqimi(cur, dan, bugun, idlar, nomdan):
+    """Shu tahlillar qachon va nechta qilingan. nomdan: {nom kaliti: id} — tahlil_id si yozilmagan qatorlar uchun."""
+    v = {int(i): [] for i in idlar}
+    for r in _q(cur, f"""SELECT oi.tahlil_id AS t, oi.nomi AS nomi, oi.qty AS qty, o.sana_vaqt AS vaqt
+                         FROM orders o JOIN order_items oi ON oi.order_id = o.id
+                         WHERE o.status <> 'cancelled' AND o.sana_vaqt >= %s
+                           AND (oi.tahlil_id IS NULL OR oi.tahlil_id IN ({','.join(map(str, v)) or 0}))""", (dan,)):
+        i = r["t"] if r["t"] is not None else nomdan.get(_nom_kalit(r["nomi"]))
+        if i is not None and int(i) in v:
+            v[int(i)] += [_vaqt(r["vaqt"])] * max(1, int(r["qty"] or 1))
+    return Oqim(v, bugun, _vaqt((_bitta(cur, "SELECT MIN(sana_vaqt) AS m FROM orders") or {}).get("m")))
 
 
 def _prognoz(t, kunlar, bugun):
@@ -1017,6 +1031,37 @@ def _prognoz(t, kunlar, bugun):
     tez = sum((q for k, q in ch if k >= dan), NOL) / n if n >= 7 else NOL
     if tez > 0:
         out.update(kunlik=tez, taxminiy=t["qoldiq"], tugash=_tugash(t["qoldiq"], t["qoldiq"], tez, bugun))
+    return out
+
+
+def _prognoz_reagent(t, yozuvlar, bosh, bugun, oqim, boshlandi):
+    """Reagent tugashi TAHLILLAR sonidan (egasi, 25.12.2026): kirimdan keyin bir hafta kutilmaydi va avtomatik
+    chiqim yoqilmagan bo'lsa ham ishlaydi.
+
+    Tahlilga ulangan: 1 tahlilga sarf × tahlillar soni; oxirgi sanashdan (yoki kirimdan) beri hali yechilmagani ham
+    ayriladi. Ulanmagan bioximiya reagenti (necha ml ketishi noma'lum): qolgani bir marta sanalsa, sarf shu oraliqda
+    qilingan tahlillarga bo'linadi va «1 tahlilga ≈ 0,3 ml» o'zi chiqadi."""
+    kun = lambda inv: [(v.date(), q) for v, q in _kunma_kun([y for y in yozuvlar if not y[2]], inv)]
+    out = dict(_prognoz(t, kun(False), bugun), tahlilga=None)
+    if not bosh or not oqim or not t["tahlillar"]:
+        return out
+    dan, sanoq = _sanoqlar(_kunma_kun([y for y in yozuvlar if y[2]], True), bosh)
+    oxirgi, gacha = sanoq[-1][0] if sanoq else dan, None
+    if t["ulangan"]:
+        ulush = t["tahlillar"]
+        gacha = boshlandi                   # undan keyingi buyurtmalar qoldiqdan allaqachon yechilgan
+    else:
+        a = next(iter(t["tahlillar"]))
+        n = oqim.soni(a, dan, oxirgi) if sanoq else 0
+        sarf = sum((q for v, q, _ in yozuvlar if dan < v <= oxirgi), NOL)
+        if n < ENG_KAM_TASHRIF or sarf <= 0:
+            return out
+        out["tahlilga"] = sarf / n
+        ulush = {a: sarf / n}
+    ketgan = NOL if gacha and gacha <= oxirgi else sum((m * oqim.soni(a, oxirgi, gacha) for a, m in ulush.items()), NOL)
+    tez = max(sum((m * oqim.kunlik(a) for a, m in ulush.items()), NOL), out["kunlik"] or NOL)
+    taxminiy = max(NOL, t["qoldiq"] - ketgan)
+    out.update(taxminiy=taxminiy, kunlik=tez or None, tugash=_tugash(t["qoldiq"], taxminiy, tez, bugun) if tez > 0 else None)
     return out
 
 
@@ -1072,6 +1117,46 @@ def _kunma_kun(yozuvlar, rasx):
     return [kun[k] for k in sorted(kun)]
 
 
+def _prognoz_uchun(fn):
+    """Buyurtmalarni o'qib bo'lmasa prognoz chiqmaydi, xolos: qoldiqlar ro'yxati baribir ochilishi kerak."""
+    try:
+        return fn()
+    except Exception as e:
+        print(f"[DEBUG] ombor prognozi: {e}")
+        return None
+
+
+def _reagent_oqimi(cur, royxat, kunlar, boshi, bugun):
+    """Har reagentga `tahlillar` {id: 1 tahlilga sarf} va `ulangan` ni yozadi. Qaytaradi: (boshlanish, Oqim yoki None).
+    Ulanmagan bo'lsa tanish ro'yxatdagi tahlili olinadi, sarfi None: u sanashdan topiladi."""
+    ret = {}
+    for r in _q(cur, "SELECT tovar_id, tahlil_id, miqdor FROM omb_retsept"):
+        ret.setdefault(int(r["tovar_id"]), {})[int(r["tahlil_id"])] = _d(r["miqdor"])
+    tanish = {_nom_kalit(e["nomi"]): e["tahlil"] for e in TANISH if e["tahlil"]}
+    nomdan, dan, idlar = None, [], set()
+    for t in royxat:
+        t["tahlillar"], t["ulangan"] = ret.get(int(t["id"]), {}), int(t["id"]) in ret
+    for t in royxat:
+        i = int(t["id"])
+        if t["turi"] == "rasxodniy" or i not in boshi:
+            continue
+        sanoq = _kunma_kun([y for y in kunlar.get(i, []) if y[2]], True)
+        nom = tanish.get(_nom_kalit(t["nomi"]))
+        if not t["ulangan"] and not (nom and sanoq):
+            continue                        # tahlili noma'lum yoki hali sanalmagan: buyurtmalarni o'qish befoyda
+        if nomdan is None:
+            nomdan = {_nom_kalit(x["nomi"]): int(x["id"]) for x in _q(cur, "SELECT id, nomi FROM tahlillar ORDER BY id DESC")}
+        if not t["ulangan"]:
+            t["tahlillar"] = {nomdan[_nom_kalit(nom)]: None} if _nom_kalit(nom) in nomdan else {}
+        if t["tahlillar"]:
+            idlar |= set(t["tahlillar"])
+            dan.append(sanoq[-1][0] if t["ulangan"] and sanoq else _sanoqlar(sanoq, boshi[i])[0])
+    if not idlar:
+        return None, None
+    oy = datetime.datetime.combine(bugun, datetime.time()) - datetime.timedelta(days=28)
+    return boshlanish(cur), tahlil_oqimi(cur, min(dan + [oy]), bugun, idlar, nomdan)
+
+
 def tovarlar(cur, bugun=None, yaqin_kun=30):
     """Ombor ro'yxati: har tovar — yaroqli qoldiq, muddati o'tgani, partiyasiz sarf, narx, prognoz, belgilar."""
     bugun = bugun or datetime.date.today()
@@ -1099,8 +1184,11 @@ def tovarlar(cur, bugun=None, yaqin_kun=30):
         if t["asos"] not in (None, "kun") and kunlar.get(int(t["id"])) and int(t["id"]) in boshi:
             dan.append(_sanoqlar(_kunma_kun(kunlar[int(t["id"])], True), boshi[int(t["id"])])[0])
     # Bemorlar oqimi faqat sanalgan rasxodniy bo'lsa o'qiladi; 28 kun — kunlik o'rtacha uchun.
-    oqim = oqim_ol(cur, min(dan + [datetime.datetime.combine(bugun, datetime.time()) - datetime.timedelta(days=28)]),
-                   bugun) if dan else None
+    oqim = _prognoz_uchun(lambda: oqim_ol(cur, min(dan + [datetime.datetime.combine(
+        bugun, datetime.time()) - datetime.timedelta(days=28)]), bugun)) if dan else None
+    for t in royxat:
+        t["tahlillar"], t["ulangan"] = {}, False
+    boshlandi, reagent_oqim = _prognoz_uchun(lambda: _reagent_oqimi(cur, royxat, kunlar, boshi, bugun)) or (None, None)
     for t in royxat:
         ps = guruh.get(int(t["id"]), [])
         yaroqli = [p for p in ps if not p["otgan"]]
@@ -1116,13 +1204,13 @@ def tovarlar(cur, bugun=None, yaqin_kun=30):
         t["narx"] = t["qiymat"] / n if n > 0 else narxlar.get(int(t["id"]))
         rasx, bosh = t["turi"] == "rasxodniy", boshi.get(int(t["id"]))
         kun = _kunma_kun(kunlar.get(int(t["id"]), []), rasx)
-        t["bemorga"] = t["sarf_oshdi"] = None
+        t["bemorga"] = t["sarf_oshdi"] = t["tahlilga"] = None
         t.update(_prognoz_rasxodniy(t, kun, bosh, bugun, oqim) if rasx else
-                 _prognoz(t, [(v.date(), q) for v, q in kun], bugun))
+                 _prognoz_reagent(t, kunlar.get(int(t["id"]), []), bosh, bugun, reagent_oqim, boshlandi))
         t["sanalgan"] = kun[-1][0].date() if rasx and kun else None
         bosh = t["boshi"] = t["sanalgan"] or (bosh and bosh.date())
         t["sanalmagan_kun"] = (bugun - bosh).days if rasx and bosh else None
-        if rasx and t["taxminiy"] is not None:          # hisobdagisi oxirgi sanashniki, hozirgisi kamroq
+        if t["taxminiy"] is not None:                   # hisobdagisi oxirgi sanashniki, hozirgisi kamroq
             t["kam"] = t["qoldiq"] > 0 and t["taxminiy"] <= _d(t["min_qoldiq"])
         t["muddat_yaqin"] = bool(t["eng_yaqin"] and (t["eng_yaqin"] - bugun).days <= yaqin_kun)
         out.append(t)
