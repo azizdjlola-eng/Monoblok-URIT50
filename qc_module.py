@@ -96,6 +96,9 @@ def _ensure_qc_tables_sync():
         return False
     try:
         cursor = conn.cursor()
+        # MySQL standarti — 1 yil: ALTER ochiq tranzaksiyani kutib tursa, qc jadvallarini o'qiydigan hamma
+        # (LIS xizmati ham) uning ortida to'xtab qoladi. Band bo'lsa keyingi ochilishda qo'shiladi.
+        cursor.execute("SET SESSION lock_wait_timeout=5")
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS qc_lots (
                 id INT AUTO_INCREMENT PRIMARY KEY,

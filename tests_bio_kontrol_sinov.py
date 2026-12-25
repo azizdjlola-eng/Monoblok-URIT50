@@ -4,6 +4,8 @@ Bioximiya kontroli sinovi (bio_kontrol.py): shtrix-kod, nom bo'yicha tanish, ska
 takror natijalar, Westgard, yorliq. Jonli bazaga ULANMAYDI — xotiradagi SQLite.
 
     py -3 -X utf8 tests_bio_kontrol_sinov.py
+    py -3 -X utf8 tests_bio_kontrol_sinov.py --baza     shu kompyuterdagi MySQL da, vaqtinchalik bazalarda
+                                                        (LIMS_PAPKA — tests/_sinov_db.py turgan LIMS papkasi)
 """
 import datetime as dt
 import os
@@ -15,6 +17,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 import bio_kontrol as bk
 import bio_protokol as bp
 
+BAZA = "--baza" in sys.argv
 OK = XATO = 0
 
 
@@ -80,6 +83,75 @@ class Ulanish:
 
     def soni(self, shart="1"):
         return self.c.execute(f"SELECT COUNT(*) FROM qc_results WHERE {shart}").fetchone()[0]
+
+
+if BAZA:
+    import atexit
+    import mysql.connector
+    import qc_module
+    sys.path.insert(0, os.path.join(os.environ.get("LIMS_PAPKA", r"D:\AzizMedLine_LIMS"), "tests"))
+    from _sinov_db import sinov_db
+    _d = sinov_db()
+    if _d["host"] not in ("127.0.0.1", "localhost"):
+        sys.exit("Faqat shu kompyuterdagi MySQL da yuritiladi")
+    _a = mysql.connector.connect(**_d)
+    _bazalar, _ochiq = [], []
+
+    def _tozala():
+        for u in _ochiq:
+            u.close()
+        for nom in _bazalar:
+            _a.cursor().execute(f"DROP DATABASE IF EXISTS {nom}")
+    atexit.register(_tozala)
+
+    class _Xom:
+        """Sinovdagi `c.c.execute(...)` — SQLite dagidek darhol fetch qilinadigan so'rov."""
+        def __init__(self, u):
+            self.u = u
+
+        def execute(self, sql, args=()):
+            k = self.u.cursor(buffered=True)
+            k.execute(sql.replace("?", "%s"), args)
+            self.u.commit()                     # o'qish ham tranzaksiya ochadi — ALTER ni to'sib qo'yadi
+            return k
+
+    _SqliteUlanish = Ulanish
+
+    class Ulanish:
+        """Bo'sh bazada jadvallarni qc_module ning o'zi yaratadi, qatorlar SQLite dagidek."""
+        soni = _SqliteUlanish.soni
+
+        def __init__(self):
+            nom = f"lab_sinov_kontrol_{len(_bazalar) + 1}"
+            _a.cursor().execute(f"CREATE DATABASE {nom} CHARACTER SET utf8mb4")
+            _bazalar.append(nom)
+            self.ulan = lambda: mysql.connector.connect(**dict(_d, database=nom))
+            qc_module._db_conn = self.ulan
+            u = self.u = self.ulan()
+            _ochiq.append(u)
+            self.c = _Xom(u)
+            # Eski baza: skanerda ustuni yo'q. Oyna ochilganda qo'shiladi, ikkinchi marta ham xatosiz
+            asl, qc_module.bio_kontrol.ustun_tayyorla = bk.ustun_tayyorla, lambda conn: None
+            tek("jadvallar", qc_module._ensure_qc_tables_sync())
+            qc_module.bio_kontrol.ustun_tayyorla = asl
+            bor = lambda: len(self.c.execute("SHOW COLUMNS FROM qc_lot_params LIKE 'skanerda'").fetchall())
+            tek("eski bazada ustun yo'q", bor(), 0)
+            if len(_bazalar) == 1:              # boshqa kompyuter jadvalni band qilib turibdi
+                k = u.cursor(buffered=True)
+                k.execute("SELECT * FROM qc_lot_params")
+                b = dt.datetime.now()
+                tek("band bo'lsa — qotmaydi", (qc_module._ensure_qc_tables_sync(), dt.datetime.now() - b < dt.timedelta(seconds=15)),
+                    (False, True))
+                u.commit()
+            tek("ustun qo'shiladi", (qc_module._ensure_qc_tables_sync(), qc_module._ensure_qc_tables_sync(), bor()),
+                (True, True, 1))
+            s = _SqliteUlanish().c
+            for j, ustunlar in (("qc_lots", "id,lot_number,analyzer_type,level"), ("qc_lot_params", "id,lot_id,parameter_name")):
+                for q in s.execute(f"SELECT {ustunlar} FROM {j}"):
+                    self.c.execute(f"INSERT INTO {j} ({ustunlar}) VALUES ({','.join('?' * len(q))})", q)
+
+        def __getattr__(self, n):
+            return getattr(self.u, n)
 
 
 def xabar(nom, qiymatlar, barkod="7"):
@@ -157,7 +229,7 @@ tek("lotda yo'q tahlil — parametr ochiladi", bk.yoz(c, natija("kon norma", [("
 tek("raqam bo'lmagan qiymat", bk.yoz(c, natija("kon norma", [("313", "----")]), t)["yangi"], [])
 c.c.execute("UPDATE qc_lots SET control_name='BioRad L1' WHERE id=8")
 tek("lotga biriktirilgan nom", bk.yoz(c, natija("biorad l1", [("323", "100")]), t)["lot"]["id"], 8)
-c.c.execute("INSERT INTO qc_lots VALUES (12,'099','biochemistry','Level 1',NULL,NULL,NULL)")
+c.c.execute("INSERT INTO qc_lots (id,lot_number,analyzer_type,level) VALUES (12,'099','biochemistry','Level 1')")
 tek("yangi lot ochilsa «kon norma» — yangisiga", bk.yoz(c, natija("kon norma", [("323", "99")]), t)["lot"]["id"], 12)
 tek("nomda eski lot raqami", bk.yoz(c, natija("KONTROL NORMA 046", [("323", "98")]), t)["lot"]["id"], 7)
 
@@ -187,6 +259,35 @@ tek("maqsad o'zgarsa hammasi qayta baholanadi", (bk.qayta_baho(c.cursor(), pid),
 # ── Bazasiz ombor: kontrol natijasiga xalaqit bermaydi ──
 tek("ombor jadvallari yo'q", bk.ombordan_yech(c, {"lot": {"level": "Level 1", "lot_number": "046"}, "yangi": [e]}), 0)
 
+# ── Haqiqiy ombor (faqat MySQL): kontrolga ketgan reagent yechiladi ──
+if BAZA:
+    import ombor_yadro as om
+    c = Ulanish()
+    k = c.cursor()
+    om.jadval_yarat(k, c)
+    glu, bil = (int(bp.canonical_tahlil_id(x)) for x in ("272", "320"))
+    tov = {}
+    for tid, nomi in ((glu, "Glyukoza"), (bil, "Bilirubin")):
+        tov[tid] = om.tovar_qosh(k, nomi, "reagent", birlik="ml", qadoqda=100)
+        om.kirim(k, tov[tid], qadoq=1, srok=dt.date.today() + dt.timedelta(days=300))
+        om.retsept_qoy(k, tid, tov[tid], "0.3")
+    c.commit()
+    qol = lambda tid: (next(float(x["qoldiq"]) for x in om.partiyalar(k, tugagan_ham=True) if x["tovar_id"] == tov[tid]), c.commit())[0]
+    n = bk.yoz(c, natija("kon norma", [("272", "5"), ("320", "12"), ("321", "5"), ("313", "9")]), t)
+    tek("hisob yoqilmagan — yechilmaydi", (bk.ombordan_yech(c, n), qol(glu)), (0, 100.0))
+    om.boshla(k)
+    c.commit()
+    u2 = c.ulan()
+    u2.autocommit = True                         # LIS xizmati har safar yangi ulanish ochadi
+    tek("glyukoza va bilirubin bir martadan", (bk.ombordan_yech(u2, n), qol(glu), qol(bil)), (2, 99.7, 99.7))
+    u2.close()
+    r = k.execute("SELECT tur, kim, sabab FROM omb_harakat WHERE tur='qc' LIMIT 1") or k.fetchall()
+    c.commit()
+    tek("daftarda kontrol nomi", r, [("qc", bk.MANBA, "KONTROL NORMA 046")])
+    om.chiqim(k, "qc", "99.7", tovar_id=tov[glu])
+    c.commit()
+    tek("reagent tugagan bo'lsa ham natija qoladi, bilirubin yechiladi", (bk.ombordan_yech(c, n) >= 1, c.soni(), qol(bil)), (True, 4, 99.4))
+
 # ── Tarixdan yuklash ──
 c = Ulanish()
 with tempfile.TemporaryDirectory() as p:
@@ -197,7 +298,7 @@ with tempfile.TemporaryDirectory() as p:
         f.write(xabar("kon norma", [("272", "4")]))
     tek("tarix", bk.tarixdan(c, [p, p], 7, 30, hozir=t + dt.timedelta(days=1)), {"fayl": 2, "yangi": 3})
     tek("tarix ikkinchi marta", bk.tarixdan(c, [p], 7, 30, hozir=t + dt.timedelta(days=1))["yangi"], 0)
-tek("vaqti fayldan", c.c.execute("SELECT MIN(measured_at) FROM qc_results").fetchone()[0], "2026-12-24 10:00:00")
+tek("vaqti fayldan", str(c.c.execute("SELECT MIN(measured_at) FROM qc_results").fetchone()[0]), "2026-12-24 10:00:00")
 
 # ── Yorliq ──
 tek("modullar soni (12 raqam)", len(bk.code128(K)), 101)
