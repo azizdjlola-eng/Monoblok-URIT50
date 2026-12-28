@@ -387,9 +387,11 @@ def ustun_tayyorla(conn):
         cur.execute("SELECT * FROM omb_tovar WHERE 1=0")
         nomlar = [u[0] for u in cur.description]
         cur.fetchall()
+        # O'z o'qishimiz tranzaksiyani ochiq qoldirmasin: Natija ulanishi autocommit=False, unda keyingi
+        # `tenglashtir` «ochiq tranzaksiya bor» deb to'xtab, ombor ro'yxati bo'sh chiqardi (28.12.2026).
+        conn.commit()
         if "sarf_asosi" in nomlar:
             return True
-        conn.commit()                       # o'z o'qishimiz jadvalni ushlab turmasin
         try:
             cur.execute("SET SESSION lock_wait_timeout=5")
         except Exception:
@@ -835,10 +837,10 @@ def partiyalar(cur, tovar_id=None, bugun=None, tugagan_ham=False):
     for p in _q(cur, f"""
             SELECT p.id, p.tovar_id, t.nomi, t.turi, t.birlik, t.ochilgach_kun, p.lot, p.srok,
                    p.kelgan_sana, p.yetkazuvchi, p.faktura, p.boshlangich, p.birlik_narx,
-                   p.ochilgan_sana, COALESCE(h.q, 0) AS qoldiq
+                   p.ochilgan_sana, COALESCE(h.q, 0) AS qoldiq, h.oxirgi
             FROM omb_partiya p
             JOIN omb_tovar t ON t.id = p.tovar_id
-            LEFT JOIN (SELECT partiya_id, SUM(miqdor) AS q FROM omb_harakat
+            LEFT JOIN (SELECT partiya_id, SUM(miqdor) AS q, MAX(sana) AS oxirgi FROM omb_harakat
                        WHERE partiya_id IS NOT NULL GROUP BY partiya_id) h ON h.partiya_id = p.id
             {shart}""", args):
         p["qoldiq"] = _d(p["qoldiq"])
@@ -849,6 +851,23 @@ def partiyalar(cur, tovar_id=None, bugun=None, tugagan_ham=False):
         out.append(p)
     cheksiz = datetime.date.max
     out.sort(key=lambda p: (p["yaroqli_gacha"] or cheksiz, sana_oqi(p["kelgan_sana"]), p["id"]))
+    return out
+
+
+def lot_rejasi(t, ps, bugun=None):
+    """Bitta tovar lotlari qaysi tartibda ketadi. ps — `partiyalar` (FEFO tartibida, tugagani ham bo'lishi mumkin).
+    Qaytaradi {partiya id: {"avval": hozir shu lot ishlatiladi, "yetadi": qaysi kungacha yetadi yoki None,
+    "ortadi": muddati kelguncha ishlatib ulgurilmaydi}} — faqat qoldig'i bor yaroqli lotlar."""
+    bugun, tez = bugun or datetime.date.today(), t.get("kunlik")
+    out, jami = {}, NOL
+    ketgan = max(NOL, t["qoldiq"] - t["taxminiy"]) if t.get("taxminiy") is not None else NOL
+    for p in ps:
+        if p["qoldiq"] <= 0 or p["otgan"]:
+            continue
+        jami += p["qoldiq"]
+        yetadi = bugun + datetime.timedelta(days=min(3650, int(max(NOL, jami - ketgan) / tez))) if tez else None
+        out[int(p["id"])] = {"avval": not out, "yetadi": yetadi,
+                             "ortadi": bool(yetadi and p["yaroqli_gacha"] and yetadi > p["yaroqli_gacha"])}
     return out
 
 

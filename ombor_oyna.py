@@ -174,20 +174,47 @@ def tovar_holati(t):
         m.append(f"{t['sanalmagan_kun']} kun sanalmagan")
     if t["partiyasiz"] > 0:
         m.append(f"Partiyasiz sarf: {son(t['partiyasiz'])}")
-    return (" · ".join(m) or "Yetarli", "sariq" if m else "")
+    return (" · ".join(m) or "Yetarli", "sariq" if m else "yashil" if t["eng_yaqin"] else "")
 
 
-def partiya_holati(p, bugun=None):
-    bugun = bugun or datetime.date.today()
+def partiya_holati(p, bugun=None, reja=None):
+    """(matn, rang). Rang muddatdan (egasi, 28.12.2026): o'tgan — qizil, YAQIN_KUN ichida — sariq, uzoq — yashil.
+    reja — `lot_rejasi` dagi shu lot: qaysi lotdan boshlash kerakligi shu yerda ko'rinadi."""
+    bugun, reja = bugun or datetime.date.today(), reja or {}
     if p["qoldiq"] <= 0:
-        return "Tugagan", "kulrang"
+        return ("Tugagan" + (f" ({sana(p['oxirgi'])})" if p.get("oxirgi") else "")), "kulrang"
     if p["otgan"]:
-        return "Muddati o'tgan", "qizil"
+        return "Muddati o'tgan, ishlatilmaydi", "qizil"
+    matn, rang = "Yaroqli", ""
     if p["yaroqli_gacha"]:
         kun = (p["yaroqli_gacha"] - bugun).days
-        if kun <= YAQIN_KUN:
-            return ("Bugun oxirgi kun" if kun == 0 else f"{kun} kun qoldi"), "sariq"
-    return "Yaroqli", ""
+        rang = "sariq" if kun <= YAQIN_KUN else "yashil"
+        matn = "Bugun oxirgi kun" if kun == 0 else f"{kun} kun qoldi" if kun < 60 else f"{kun // 30} oy qoldi"
+    return ("▶ AVVAL SHU · " if reja.get("avval") else "") + matn + (
+        " · ⚠ muddatigacha tugamaydi" if reja.get("ortadi") else ""), rang
+
+
+def lot_xulosa(t, ps):
+    """Bitta tovar bo'yicha hammasi bir joyda: qancha qoldi, necha marta kelgan, nechta LOT bor va tugagan,
+    qaysi biridan boshlash kerak, qachongacha yetadi. ps — shu tovarning hamma partiyasi (tugagani ham)."""
+    if not ps:
+        return f"{t['nomi']}: ro'yxatda bor, hali kirim qilinmagan. «📥 Kirim» ni bosib, qutini skaner qiling."
+    nechta = lambda r: len({(p["lot"] or f"#{p['id']}").upper() for p in r})
+    bor, otgan = [p for p in ps if p["qoldiq"] > 0 and not p["otgan"]], [p for p in ps if p["qoldiq"] > 0 and p["otgan"]]
+    qutida = o._d(t["qadoqda"])
+    m = [f"{t['nomi']}: qoldi {son(t['qoldiq'])} {t['birlik']}" + (
+        f" ({son(round(t['qoldiq'] / qutida, 1))} quti)" if qutida > 1 and t["qoldiq"] > 0 else "")]
+    n = nechta(ps) - nechta(bor + otgan)
+    m.append(f"{len(ps)} marta kelgan, {nechta(ps)} xil LOT: {nechta(bor)} tasi bor"
+             + (f", {n} tasi tugagan" if n else "") + (f", {nechta(otgan)} tasining muddati o'tgan" if otgan else ""))
+    if bor and not rasxodniymi(t):
+        m.append(f"▶ Avval LOT {bor[0]['lot'] or '—'}" + (
+            f" ({sana(bor[0]['yaroqli_gacha'])} gacha)" if bor[0]["yaroqli_gacha"] else ""))
+    if t.get("tugash"):
+        m.append(f"Taxminan {sana(t['tugash'])} gacha yetadi")
+    elif t["qoldiq"] > 0:
+        m.append("Qachongacha yetishi sarf ma'lum bo'lgach chiqadi")
+    return ".  ".join(m) + "."
 
 
 def xulosa(tovarlar):
@@ -827,7 +854,7 @@ class KirimOyna(_Dialog):
         self.maydon("faktura", "Faktura raqami", "")
         self.maydon("kelgan_sana", "Kelgan sana", sana(datetime.date.today()))
         self.maydon("kunlik_sarf", "Kunlik taxminiy sarf", "", "rasxodniy uchun")
-        for k in ("qadoq", "miqdor", "narx_jami"):
+        for k in ("qadoq", "miqdor", "narx_jami", "lot"):
             self.v[k].trace_add("write", lambda *_: self._hisob())
         for k in ("qadoq", "lot"):
             self.w[k].bind("<Return>", self._adashgan_skaner)
@@ -916,9 +943,12 @@ class KirimOyna(_Dialog):
         self.ega.oqi(qidir, bitdi)
         return "break"
 
-    def _tanla(self, tid, matn_qolsin=False):
+    def _tanla(self, tid, matn_qolsin=False, qayta=True):
         self.tid = tid
         t = self._tovar()
+        if tid and not t and qayta:         # bazada bor, oynadagi ro'yxat eski yoki hali yuklanmagan
+            self.holat.config(fg="#777", text="Tovar topildi, ro'yxat yangilanmoqda…")
+            return self.ega.ol(lambda: self.win.winfo_exists() and self.tid == tid and self._tanla(tid, qayta=False))
         if not matn_qolsin:
             self.v["tovar"].set(t["nomi"] if t else "")
         rasx = bool(t and rasxodniymi(t))
@@ -952,7 +982,12 @@ class KirimOyna(_Dialog):
                 matn += f"    1 {t['birlik']} narxi: {son(round(bir, 2))} so'm"
         except ValueError:
             matn = "Quti yoki dona sonini yozing"
-        self.holat.config(fg="#1a5e20", text=f"{matn}    (hozir bor: {son(t['qoldiq'])} {t['birlik']})"
+        shu = [p for p in self.ega.partiyalar if p["tovar_id"] == t["id"] and o.lot_mos(p["lot"], self.v["lot"].get())]
+        if shu:                             # bitta quti ikki marta kiritilib qolmasin
+            oqildi += ("\n" if oqildi else "") + (
+                f"⚠ Shu LOT {sana(max(o.sana_oqi(p['kelgan_sana']) for p in shu))} da ham kirim qilingan (qoldig'i "
+                f"{son(sum((p['qoldiq'] for p in shu), o.NOL))} {t['birlik']}). Bu yangi quti bo'lsa, saqlang.")
+        self.holat.config(fg="#b35900" if shu else "#1a5e20", text=f"{matn}    (hozir bor: {son(t['qoldiq'])} {t['birlik']})"
                           + ("\n" + oqildi if oqildi else ""))
 
     def _yangi_tovar(self):
@@ -1569,6 +1604,10 @@ class ChiqimOyna(_Dialog):
         if self.v["tur"].get() == CHIQIM_NOMI["muddat"]:    # o'tgan lotdan yaroqlisiga o'tildi
             self.v["tur"].set("")
             self.v["miqdor"].set("")
+        avval = next((x for x in self.lotlar if x["qoldiq"] > 0 and not x["otgan"]), p)
+        if avval["id"] != p["id"] and avval["yaroqli_gacha"] != p["yaroqli_gacha"]:
+            return self.holat.config(fg="#b35900", text=f"Omborda bor: {son(p['qoldiq'])} {p['birlik']}. ⚠ Avval LOT "
+                                     f"{avval['lot'] or '—'} ishlatilsin: muddati yaqinroq ({sana(avval['yaroqli_gacha'])}).")
         self.holat.config(fg="#1a5e20", text=f"Omborda bor: {son(p['qoldiq'])} {p['birlik']}. "
                           "Qutidagi lot boshqa bo'lsa, ro'yxatdan to'g'risini tanlang.")
 
@@ -1855,7 +1894,7 @@ class Oyna:
         self._ruxsat_vaqti = None           # admin paroli oxirgi marta ishlatilgan payt
         self.tovarlar, self.partiyalar, self.harakatlar, self.xodimlar = [], [], [], []
         self.kodlar, self.tahlillar, self.retseptlar, self.boshlandi = {}, [], {}, None
-        self._partiya_tovari = None
+        self._partiya_tovari, self.yuklandi = None, False
         win.title("📦 Ombor")
         _joyla(win, 1180, 700)
         win.minsize(860, 480)
@@ -1894,7 +1933,9 @@ class Oyna:
         e.pack(side="left")
         e.bind("<Return>", lambda _e: e.select_range(0, "end"))     # keyingi skaner ustidan yozsin
         self.izla.trace_add("write", lambda *_: self._chiz())
-        self.xulosa_l = tk.Label(self.win, text="", anchor="w", font=("Arial", 10, "bold"), fg="#1f4e79")
+        self.xulosa_l = tk.Label(self.win, text="Yuklanmoqda…", anchor="w", justify="left", wraplength=1140,
+                                 font=("Arial", 10, "bold"), fg="#1f4e79")
+        self.xulosa_l.bind("<Configure>", lambda e: self.xulosa_l.config(wraplength=max(400, e.width - 10)))
         self.xulosa_l.pack(side="top", fill="x", padx=10, pady=(8, 0))
 
     def _jadval(self, ota, ustunlar, cho_zil):
@@ -1933,10 +1974,10 @@ class Oyna:
         self.faqat = tk.BooleanVar(value=False)
         ttk.Checkbutton(t, text="Faqat e'tibor kerak bo'lganlari", variable=self.faqat,
                         command=self._chiz).pack(side="right")
-        self.q_tv = self._jadval(f, (("nomi", "Tovar", 280), ("turi", "Turi", 85), ("qoldiq", "Qoldiq", 80),
-                                     ("birlik", "Birlik", 50), ("min", "Minimal", 65), ("muddat", "Eng yaqin muddat", 115),
-                                     ("tugash", "Taxminan tugaydi", 160), ("qiymat", "Qiymati, so'm", 100),
-                                     ("holat", "Holat", 210)), "nomi")
+        self.q_tv = self._jadval(f, (("nomi", "Tovar", 230), ("turi", "Turi", 70), ("qoldiq", "Qoldiq", 75),
+                                     ("birlik", "Birlik", 45), ("min", "Minimal", 60), ("muddat", "Eng yaqin muddat", 110),
+                                     ("lot", "Avval shu LOT", 135), ("tugash", "Taxminan tugaydi", 150),
+                                     ("qiymat", "Qiymati, so'm", 90), ("holat", "Holat", 180)), "nomi")
         self.q_tv.bind("<Double-1>", lambda _e: self._partiyalariga())
 
     def _rasxod_yasa(self):
@@ -1975,24 +2016,28 @@ class Oyna:
         self.nb.add(f, text="🏷 Partiyalar (lot)")
         y = ttk.Frame(f)
         y.pack(side="top", fill="x", pady=4)
-        self.p_lbl = ttk.Label(y, text="Hamma tovar", font=("Arial", 10, "bold"))
+        self.p_lbl = ttk.Label(y, text="Hamma tovar", font=("Arial", 10, "bold"), wraplength=880)
         self.p_lbl.pack(side="left")
         self.p_hammasi = ttk.Button(y, text="Hammasini ko'rsatish", command=lambda: self._partiya_filtr(None))
         self.tugagan = tk.BooleanVar(value=False)
         ttk.Checkbutton(y, text="Tugaganlari ham", variable=self.tugagan, command=self._chiz).pack(side="right")
+        t = ttk.Frame(f)
+        t.pack(side="bottom", fill="x", pady=5)
+        for rang, nom in (("kulrang", "tugagan"), ("qizil", "muddati o'tgan"), ("sariq", f"{YAQIN_KUN} kun va kam qoldi"),
+                          ("yashil", "muddati uzoq")):
+            tk.Label(t, text=f" {nom} ", bg=RANG[rang], font=("Arial", 9)).pack(side="right", padx=(6, 0))
         if self.kiritadi:
-            t = ttk.Frame(f)
-            t.pack(side="bottom", fill="x", pady=5)
             ttk.Button(t, text="🔓 Bugun ochildi",
                        command=lambda: self._partiya_bilan(self._ochildi)).pack(side="left")
             ttk.Button(t, text="📤 Shu lotdan chiqim", command=lambda: self._partiya_bilan(
                 lambda p: ChiqimOyna(self, p))).pack(side="left", padx=6)
             ttk.Button(t, text="🔢 Sanash", command=lambda: self._partiya_bilan(
                 lambda p: self.ruxsat(lambda: SanashOyna(self, p)))).pack(side="left")
-        self.p_tv = self._jadval(f, (("nomi", "Tovar", 250), ("lot", "Lot", 100), ("srok", "Muddati", 85),
-                                     ("ochilgan", "Ochilgan", 85), ("qoldiq", "Qoldiq", 80), ("birlik", "Birlik", 55),
-                                     ("kelgan", "Kelgan", 85), ("narx", "1 tasi, so'm", 95),
-                                     ("yetk", "Yetkazuvchi", 140), ("holat", "Holat", 130)), "nomi")
+        self.p_tv = self._jadval(f, (("nomi", "Tovar", 180), ("lot", "LOT", 85), ("srok", "Muddati", 80),
+                                     ("holat", "Holat", 215), ("miqdor", "Kelgani", 65), ("qoldiq", "Qoldi", 65),
+                                     ("birlik", "Birlik", 45), ("yetadi", "Yetadi", 90), ("ochilgan", "Ochilgan", 75),
+                                     ("kelgan", "Kelgan sana", 85), ("narx", "1 tasi, so'm", 80),
+                                     ("yetk", "Yetkazuvchi", 85)), "nomi")
 
     def _tarix_yasa(self):
         f = ttk.Frame(self.nb)
@@ -2073,7 +2118,10 @@ class Oyna:
                 return
             if xato:
                 m = xato_matni(xato).replace("Saqlanmadi: ", "")
+                if not self.yuklandi:       # «Ombor bo'sh» deb aldamasin: ro'yxat o'qilmagan, xolos
+                    self.xulosa_l.config(text="❌ Ombor ro'yxati yuklanmadi. «🔄 Yangilash (F5)» ni bosing.", fg="#c00000")
                 return self.past.config(text="❌ " + m, fg="#c00000")
+            self.yuklandi = True
             self.tovarlar, self.partiyalar, self.harakatlar = j["tovarlar"], j["partiyalar"], j["harakatlar"]
             self.xodimlar, self.kodlar = j["xodimlar"], j["kodlar"]
             self.tahlillar, self.retseptlar = j["tahlillar"], j["retseptlar"]
@@ -2117,15 +2165,46 @@ class Oyna:
         return {tid for tid, ks in self.kodlar.items()
                 if any(toza in k.lower() or (a and o.kod_kaliti(k) == a["kalit"]) for k in ks)}
 
+    def _izlangan(self, topilgan):
+        """Tepadagi xulosa: bitta tovar topilsa yoki qutisi skaner qilinsa — shu tovar haqida hammasi."""
+        s = self.izla.get().strip()
+        if not self.yuklandi:
+            return                          # «Yuklanmoqda…» yoki yuklash xatosi turadi
+        a = o.kod_ajrat(s)
+        if s and len(topilgan) == 1:
+            t = topilgan[0]
+            ps = [p for p in self.partiyalar if p["tovar_id"] == t["id"]]
+            matn = lot_xulosa(t, ps)
+            if a and a["lot"] and ps:
+                shu = [p for p in ps if o.lot_mos(p["lot"], a["lot"])]
+                matn += f"\nSkaner qilingan LOT {a['lot']}: " + (
+                    f"qoldi {son(sum((p['qoldiq'] for p in shu), o.NOL))} {t['birlik']}, {partiya_holati(shu[0])[0].lower()}."
+                    if shu else "hali kirim qilinmagan.")
+            return self.xulosa_l.config(text=matn, fg="#1f4e79")
+        if s and not topilgan and (a or (len(s) >= 8 and s.isdigit())):
+            return self.xulosa_l.config(fg="#b35900", text="Bu shtrix-kod omborda hali yo'q." + (
+                " «📥 Kirim (skaner)» ni bosib, shu qutini skaner qiling." if self.kiritadi else ""))
+        self.xulosa_l.config(fg="#1f4e79", text=xulosa(self.tovarlar) if self.tovarlar else
+                             "Ombor bo'sh." + (" «📥 Kirim» ni bosib, birinchi qutini skaner qiling."
+                                               if self.kiritadi else ""))
+
     def _chiz(self):
         kodi = self._kod_boyicha(self.izla.get())
+        lotlar, reja = {}, {}
+        for p in self.partiyalar:
+            lotlar.setdefault(p["tovar_id"], []).append(p)
+        for t in self.tovarlar:
+            if not rasxodniymi(t):
+                reja.update(o.lot_rejasi(t, lotlar.get(t["id"], [])))
+        topilgan = []
         s = self.izla.get().strip().lower()
         mos = lambda *m: not s or any(s in str(x or "").lower() for x in m)
         q, r = [], []
-        for t in self.tovarlar:
+        for t in sorted(self.tovarlar, key=lambda t: t["kirimsiz"]):    # omborda bori tepada
             holat, rang = tovar_holati(t)
             if rasxodniymi(t):
                 if t["id"] in kodi or mos(t["nomi"]):
+                    topilgan.append(t)
                     hozir = t["qoldiq"] if t["taxminiy"] is None else t["taxminiy"]
                     r.append((t["id"], (
                         t["nomi"], "" if t["kirimsiz"] else qutilab(hozir, t),
@@ -2136,24 +2215,30 @@ class Oyna:
                 continue
             if (t["id"] in kodi or mos(t["nomi"], t["ishlab_chiqaruvchi"])) and (
                     rang in ("qizil", "sariq") or not self.faqat.get()):
+                topilgan.append(t)
+                bor = [p for p in lotlar.get(t["id"], []) if int(p["id"]) in reja]
+                boshqa = len({p["lot"] for p in bor} - {bor[0]["lot"]}) if bor else 0
+                lot = (bor[0]["lot"] or "—") + (f"  (yana {boshqa} ta)" if boshqa else "") if bor else ""
                 q.append((t["id"], (t["nomi"], TUR_NOMI.get(t["turi"], t["turi"]), son(t["qoldiq"]), t["birlik"],
-                                    son(t["min_qoldiq"]), sana(t["eng_yaqin"]), tugash_matni(t), son(round(t["qiymat"])),
-                                    holat), rang))
+                                    son(t["min_qoldiq"]), sana(t["eng_yaqin"]), lot, tugash_matni(t),
+                                    son(round(t["qiymat"])), holat), rang))
         self._toldir(self.q_tv, q)
         self._toldir(self.r_tv, r)
         self.nb.tab(self.q_sahifa, text=f"🧪 Reagent va testlar ({len(q)})")
         self.nb.tab(self.r_sahifa, text=f"🧤 Rasxodniylar ({len(r)})")
         q = []
-        for p in self.partiyalar:
+        bittasi = self._partiya_tovari or (kodi and len(topilgan) == 1)     # bitta tovarda tugagan lotlar ham ko'rinadi
+        for p in sorted(self.partiyalar, key=lambda p: p["qoldiq"] <= 0):
             if (self._partiya_tovari and p["tovar_id"] != self._partiya_tovari) or not (p["tovar_id"] in kodi or mos(
                     p["nomi"], p["lot"], p["yetkazuvchi"], p["faktura"])):
                 continue
-            if p["qoldiq"] <= 0 and not self.tugagan.get():
+            if p["qoldiq"] <= 0 and not (self.tugagan.get() or bittasi):
                 continue
-            holat, rang = partiya_holati(p)
-            q.append((p["id"], (p["nomi"], p["lot"] or "", sana(p["srok"]), sana(p["ochilgan_sana"]), son(p["qoldiq"]),
-                                p["birlik"], sana(p["kelgan_sana"]), son(p["birlik_narx"]), p["yetkazuvchi"] or "",
-                                holat), rang))
+            x = reja.get(int(p["id"]), {})
+            holat, rang = partiya_holati(p, reja=x)
+            q.append((p["id"], (p["nomi"], p["lot"] or "", sana(p["srok"]), holat, son(p["boshlangich"]), son(p["qoldiq"]),
+                                p["birlik"], f"≈ {sana(x['yetadi'])}" if x.get("yetadi") else "", sana(p["ochilgan_sana"]),
+                                sana(p["kelgan_sana"]), son(p["birlik_narx"]), p["yetkazuvchi"] or ""), rang))
         self._toldir(self.p_tv, q)
         self._toldir(self.h_tv, [(h["id"], (
             vaqt(h["sana"]), HARAKAT_NOMI.get(h["tur"], h["tur"]), h["nomi"],
@@ -2172,9 +2257,12 @@ class Oyna:
                                 "" if a["tannarx"] is None else son(round(a["narxi"] - a["tannarx"])))[:6 if self.pulli else 3],
                       "" if y is None or y > 20 else "qizil" if y <= 0 else "sariq"))
         self._toldir(self.s_tv, q)
-        self.xulosa_l.config(text=xulosa(self.tovarlar) if self.tovarlar else
-                             "Ombor bo'sh." + (" «📥 Kirim» ni bosib, birinchi qutini skaner qiling."
-                                               if self.kiritadi else ""))
+        t = next((t for t in self.tovarlar if t["id"] == self._partiya_tovari), None)
+        self.p_lbl.config(text=lot_xulosa(t, lotlar.get(t["id"], [])) if t else "Hamma tovar")
+        if kodi and len(topilgan) == 1:     # skaner qilindi: qatori belgilanib tursin («Partiyalari», «Kirim» uchun)
+            tv = self.r_tv if rasxodniymi(topilgan[0]) else self.q_tv
+            tv.selection_set(str(topilgan[0]["id"]))
+        self._izlangan(topilgan)
 
     # ── amallar ──
     def _bilan(self, tv, royxat, fn, nima):
@@ -2271,7 +2359,6 @@ class Oyna:
 
     def _partiya_filtr(self, t):
         self._partiya_tovari = t["id"] if t else None
-        self.p_lbl.config(text=t["nomi"] if t else "Hamma tovar")
         if t:
             self.p_hammasi.pack(side="left", padx=10)
         else:
