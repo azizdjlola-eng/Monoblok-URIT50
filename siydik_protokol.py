@@ -655,6 +655,40 @@ class _Framer:
         return blocks, reply
 
 
+# USB-COM kabellar: CH340 (1A86, 4348), Prolific, CP210x, FTDI
+_USB_COM_VID = {0x1A86, 0x4348, 0x067B, 0x10C4, 0x0403}
+
+
+def _portlar():
+    from serial.tools import list_ports
+    return [(p.device, p.vid) for p in list_ports.comports()]
+
+
+def _band_portlar() -> set:
+    """Boshqa analizatorlarga sozlangan COM portlar (siydik kabeli deb olinmasin)."""
+    try:
+        from monoblok_db_config import get_analyzer
+        k = [get_analyzer(n) for n in ("gemotologiya", "bioximiya")]
+        return {str(c.get("com_port", "")).upper() for c in k if c.get("connection_type") == "serial"}
+    except Exception:
+        return set()
+
+
+def port_top(sozlangan: str, portlar=None, band=None) -> str:
+    """Kabel boshqa USB uyaga tiqilsa Windows unga boshqa COM raqam beradi (28.12.2026: COM4 -> COM5).
+    Sozlangan port yo'q va kompyuterda bitta bo'sh USB-COM kabel bo'lsa — o'sha olinadi, aks holda
+    sozlangani qoladi (qaysi biri ekanini taxmin qilmaymiz)."""
+    try:
+        portlar = _portlar() if portlar is None else portlar
+        if any(d.upper() == str(sozlangan).upper() for d, _ in portlar):
+            return sozlangan
+        band = _band_portlar() if band is None else band
+        usb = [d for d, vid in portlar if vid in _USB_COM_VID and d.upper() not in band]
+        return usb[0] if len(usb) == 1 else sozlangan
+    except Exception:
+        return sozlangan
+
+
 class BlockReader:
     """cfg (effective_config) bo'yicha ulanadi va read_block() bilan navbatdagi
     natija blokini (str) qaytaradi. Xatoda '' qaytaradi — chaqiruvchi kutib qayta uradi."""
@@ -721,14 +755,17 @@ class BlockReader:
         pr = {"N": serial.PARITY_NONE, "E": serial.PARITY_EVEN, "O": serial.PARITY_ODD,
               "M": serial.PARITY_MARK, "S": serial.PARITY_SPACE}
         sb = {1: serial.STOPBITS_ONE, 2: serial.STOPBITS_TWO}
+        port = port_top(c.get("com_port", "COM4"))
         self._ser = serial.Serial(
-            port=c.get("com_port", "COM4"),
+            port=port,
             baudrate=int(c.get("baudrate", 9600)),
             bytesize=bs.get(int(c.get("bytesize", 8)), serial.EIGHTBITS),
             parity=pr.get(str(c.get("parity", "N")).upper()[:1], serial.PARITY_NONE),
             stopbits=sb.get(int(c.get("stopbits", 1)), serial.STOPBITS_ONE),
             timeout=float(c.get("timeout", 1.0)),
         )
+        if port != c.get("com_port", "COM4"):
+            self.log(f"🔌 {c.get('com_port')} yo'q — analizator kabeli {port} da topildi, shu port ochildi")
 
     def _read_serial(self) -> str:
         if self._ser is None or not self._ser.is_open:
