@@ -239,6 +239,9 @@ def holat_matni(h) -> str:
         q.append("Analizator ULANMAGAN — BK-280 da: LIS sozlamasi → «Ulanish» (Подключить)")
     else:
         q.append("LIS server porti tinglanmayapti")
+    if h.get("avto_yuborish_ochiq"):
+        q.append("⚠ Natijalar o'zi kelmayapti, qo'lda yuborilyapti.\n"
+                 "   BK-280 da «Подключить» yonidagi «В реальном времени» katagini yoqing")
     if h.get("last_result"):
         q.append(f"oxirgi natija: {h['last_result'].replace('T', ' ')}")
     if h.get("last_query"):

@@ -135,6 +135,30 @@ qayta yuborish (2.5 s, 3 marta) yo'qotishni yumshatadi.
 `BIO_XIZMAT_SUFFIX` (mutex nomi), `BIO_XIZMAT_CFG` (test sozlama JSON, masalan 127.0.0.1:18187).
 `BIO_XIZMAT_SUFFIX` bo'lsa `hl7_inbox` ga yozilmaydi.
 
+## Natija o'zi kelmaydi, faqat qo'lda yuborilganda keladi (28.12.2026)
+
+**Alomat:** shtrix-kod so'roviga javob 1-urinishda o'tadi, lekin natija faqat «Отправка сетевого порта Lis»
+bosilganda keladi (logda 2 s oralig'ida to'da bo'lib; avtomatikda har ~20 s da bittadan).
+
+**Sabab - analizatorda, bizning kodda emas.** Conductor.exe IL: avtomatik yuborish (`frmSwatchTest`)
+`orderDefine.tcp_ac` yoqiq bo'lsagina ishlaydi. Uni LIS oynasidagi (`frmAll`) **«В реальном времени»**
+katagi boshqaradi (server IP / port / «Подключить» turgan guruh, chap pastda):
+- dastur ishga tushganda doim O'CHIQ, sozlama faylida saqlanmaydi;
+- «Подключить» katak yoqiq bo'lsagina uni yoqadi; katakning o'zini bosish ham darhol ta'sir qiladi;
+- ulanish uzilgan paytda natija chiqsa «Сервер не подключен!» oynasi chiqadi va u O'CHADI, katakda belgi
+  ko'rinib turishi mumkin - belgini olib, qayta qo'yish kerak.
+
+**Yechim (BK-280 kompyuterida):** LIS oynasi -> «В реальном времени» ni yoqing -> ulanishni tekshiring.
+Katak yoqilgunga qadar o'lchangan natijalar bir marta qo'lda yuboriladi.
+
+**Ajratish:** avtomatik xabarda MSH-4 = `BK-200`, qo'lda yuborilganida `BK-280`. 1-24.12 da kuniga 20-172 ta
+avtomatik; oxirgisi 24.12 15:13, 25.12 dan 0 ta.
+
+**Nazorat (`bk280_listener._avto_nazorat`):** namuna so'ralgandan beri avtomatik xabar bo'lmay, natijasi qo'lda
+kelsa -> logda `[AVTO YUBORISH O'CHIQ]`, holat faylida `avto_yuborish_ochiq`, Natijada sariq xabar (30 daqiqada
+bir). Birinchi avtomatik natija kelishi bilan o'chadi. Dekabr jurnalida 9, 25, 26, 28-kunlarda signal bergan,
+qolgan 20 kunda qo'lda qayta yuborishlar bo'lsa ham signal yo'q.
+
 ## LIS 1-urinishda o'tmasligi: ildiz va yechim - qabul navbati modeli (22.12.2026)
 
 **Alomat (egasi):** dastur/ulanish yangi ochilganda LIS tez o'tadi, keyingi safarlar bir necha

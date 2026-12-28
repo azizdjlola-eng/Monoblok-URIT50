@@ -318,12 +318,52 @@ def _ack_bytes(kind_msh: dict, kind="R01") -> list:
     return out
 
 
+# ── Avtomatik yuborish nazorati (28.12.2026) ──
+# BK-280 (Conductor.exe) natijani o'zi faqat «В реальном времени» katagi yoqiq bo'lsa yuboradi; dastur
+# qayta ochilganda va «Сервер не подключен!» dan keyin u o'chib qoladi. Avtomatik xabarda MSH-4 doim
+# «BK-200», «Отправка сетевого порта Lis» tugmasi bilan yuborilganida — «BK-280». Namuna LIS dan
+# so'ralgandan beri bitta ham avtomatik xabar kelmay, natijasi qo'lda kelsa — katak o'chiq.
+# Dekabr 2026 jurnalida tekshirilgan: avtomatik ishlagan kunlarda qo'lda qayta yuborish signal bermaydi.
+_avto_qulf = threading.Lock()
+_sorov_vaqti = {}        # shtrix-kod -> oxirgi QRY vaqti
+_avto_oxirgi = None      # oxirgi avtomatik xabar vaqti
+_avto_ochiq_dan = None   # avtomatik yuborish o'chiqligi sezilgan vaqt (None — yoqiq yoki noma'lum)
+
+
+def _avto_sorov(sid: str):
+    if sid:
+        with _avto_qulf:
+            if len(_sorov_vaqti) > 2000:
+                _sorov_vaqti.clear()
+            _sorov_vaqti[sid] = datetime.now()
+
+
+def _avto_nazorat(model: str, msh_model: str, sid: str):
+    global _avto_oxirgi, _avto_ochiq_dan
+    if not str(model).startswith("biobase"):
+        return
+    m = (msh_model or "").strip().upper()
+    with _avto_qulf:
+        if m == "BK-200":
+            _avto_oxirgi = datetime.now()
+            if _avto_ochiq_dan:
+                _log("[AVTO YUBORISH] natija yana o'zi kelyapti")
+            _avto_ochiq_dan = None
+        elif m == "BK-280" and _avto_ochiq_dan is None:
+            t = _sorov_vaqti.get(sid)
+            if t and (_avto_oxirgi is None or _avto_oxirgi < t):
+                _avto_ochiq_dan = datetime.now()
+                _log("[AVTO YUBORISH O'CHIQ] natija qo'lda yuborildi, o'zi kelmayapti — analizatorda "
+                     "«В реальном времени» katagini yoqing")
+
+
 def _handle_result(message: str, send, fmt: str):
     global _last_result_time
     _last_result_time = datetime.now()
     _ulanish_hisobi(send, natija=1)
     model = _cfg_live.get("model", _bp.DEFAULT_MODEL)
     res = _bp.parse_message(message, model)
+    _avto_nazorat(model, res.get("msh", {}).get("fac", ""), res.get("sample_id", ""))
     # ACK
     try:
         if fmt == "hl7":
@@ -470,6 +510,7 @@ def _handle_query_hl7_qry_locked(message: str, send):
     sid = q.get("sample_id", "")
     model = _cfg_live.get("model", _bp.DEFAULT_MODEL)
     _log(f"◄ QRY^Q02 (shtrix-kod): {sid or '-'}")
+    _avto_sorov(sid)
     _log(f"  xom so'rov: {message.strip()[:300]!r}")
     save_query_raw("in", message)
 
@@ -880,6 +921,7 @@ def get_status() -> dict:
         "lis_yoqotish_ulanishdan": yoq,
         "qayta_ulash_tavsiya": bool(conn is not None and (
             nat >= int(_bp._tune("lis_qayta_ulash_natija", 20)) or yoq > 0)),
+        "avto_yuborish_ochiq": _iso(_avto_ochiq_dan),
         "event": _event,
         "events": list(_events),
         "analyzer": ANALYZER_NAME,

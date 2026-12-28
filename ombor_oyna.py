@@ -866,6 +866,9 @@ class KirimOyna(_Dialog):
         else:
             self._tanla(None)
             self.w["kod"].focus_set()
+            if kod:                         # quti ombor qidiruvida skaner qilingan — qayta skaner shart emas
+                self.v["kod"].set(kod)
+                self._skaner()
 
     def _tozala_kalit(self):
         self.kalit = uuid.uuid4().hex
@@ -1037,10 +1040,12 @@ class KirimOyna(_Dialog):
                 "Narx yozilmagan", "Narxsiz saqlansa, tannarx hisobiga kirmaydi.\n\nNarxsiz saqlansinmi?",
                 parent=self.win):
             return self.w["narx_jami"].focus_set()
-        kalit, kod = self.kalit, self.boglanadigan_kod()
+        kalit, kod, skaner = self.kalit, self.boglanadigan_kod(), self.v["kod"].get().strip()
 
         def bitdi(_pid):
             _toast(f"Kirim saqlandi: {t['nomi']}", self.ega.win)
+            if skaner and self.ega.izla.get().strip() == skaner:
+                self.ega.izla.set("")       # kiritilgan quti keyingi kirimga yana o'tib qolmasin
             if self.win.winfo_exists():
                 self.saqla_b.config(state="normal")
                 self._tozala_kalit()
@@ -1920,7 +1925,7 @@ class Oyna:
         if self.kiritadi:
             tk.Button(f, text="📤 Chiqim (skaner)", command=lambda: ChiqimOyna(self), bg="#e65100", fg="white",
                       font=("Arial", 11, "bold"), padx=14, pady=3).pack(side="left", padx=(0, 8))
-            tk.Button(f, text="📥 Kirim (skaner)", command=lambda: self.ruxsat(lambda: KirimOyna(self)),
+            tk.Button(f, text="📥 Kirim (skaner)", command=lambda: self.ruxsat(lambda: KirimOyna(self, kod=self._skanerlangan())),
                       bg="#1565c0", fg="white", font=("Arial", 11, "bold"), padx=14, pady=3).pack(side="left")
             tk.Button(f, text="🧾 Fakturadan kirim", command=lambda: self.ruxsat(lambda: FakturaOyna(self)),
                       bg="#00695c", fg="white", font=("Arial", 11, "bold"), padx=10, pady=3).pack(side="left", padx=(8, 0))
@@ -1962,7 +1967,8 @@ class Oyna:
         ttk.Button(t, text="Partiyalari", command=self._partiyalariga).pack(side="left")
         if self.kiritadi:
             ttk.Button(t, text="📥 Shu tovarga kirim", command=lambda: self._tovar_bilan(
-                lambda x: self.ruxsat(lambda: KirimOyna(self, x["id"])))).pack(side="left", padx=6)
+                lambda x: self.ruxsat(lambda: KirimOyna(self, x["id"], self._skanerlangan(x["id"]))))).pack(
+                    side="left", padx=6)
             ttk.Button(t, text="✏ Tahrirlash", command=lambda: self._tovar_bilan(
                 lambda x: self.ruxsat(lambda: self._tahrir(x)))).pack(side="left")
             ttk.Button(t, text="🧮 Qancha qoldi / Tugadi", command=lambda: self._tovar_bilan(
@@ -1993,7 +1999,7 @@ class Oyna:
             tk.Button(t, text="🧮 Hammasini sanash", command=lambda: self.ruxsat(self._sanoq), bg="#6a1b9a", fg="white",
                       font=("Arial", 10, "bold"), padx=10).pack(side="left")
             for nom, fn in (("🧮 Shu tovarni sanash", lambda x: QoldiOyna(self, x)),
-                            ("📥 Yangi keldi", lambda x: KirimOyna(self, x["id"])),
+                            ("📥 Yangi keldi", lambda x: KirimOyna(self, x["id"], self._skanerlangan(x["id"]))),
                             ("✏ Tahrirlash", self._tahrir), ("🗑 O'chirish", self._ochirish)):
                 ttk.Button(t, text=nom, command=bilan(fn)).pack(side="left", padx=(6, 0))
             ttk.Button(t, text="➕ Yangi rasxodniy", command=lambda: self.ruxsat(
@@ -2164,6 +2170,15 @@ class Oyna:
             return set()
         return {tid for tid, ks in self.kodlar.items()
                 if any(toza in k.lower() or (a and o.kod_kaliti(k) == a["kalit"]) for k in ks)}
+
+    def _skanerlangan(self, tovar_id=None):
+        """Qidiruvda turgan zavod kodi (ichida lot yoki muddat bor) — Kirim oynasi shundan to'ladi.
+        tovar_id berilsa — faqat kod shu tovarniki bo'lsa."""
+        s = self.izla.get().strip()
+        a = o.kod_ajrat(s)
+        if not a or not (a["lot"] or a["srok"]) or (tovar_id and tovar_id not in self._kod_boyicha(s)):
+            return None
+        return s
 
     def _izlangan(self, topilgan):
         """Tepadagi xulosa: bitta tovar topilsa yoki qutisi skaner qilinsa — shu tovar haqida hammasi."""

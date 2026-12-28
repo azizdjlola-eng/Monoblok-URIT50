@@ -11882,6 +11882,7 @@ class MonoblokApp:
             self._bio_tugma_yangila("eskirgan" if eskirgan else tur)
             if eskirgan:
                 self._bio_qayta_ulash_eslat(h)
+            self._bio_avto_yuborish_eslat(h)
             self._bio_hodisalar(h)
             self._bio_ism_ogohlantir()
             if self._bio_rejim == "xizmat":
@@ -11970,7 +11971,15 @@ class MonoblokApp:
         """Xizmat yo'q / osilib qolgan → qayta ochish. Kod yangilangan va analizator
         ulanmagan bo'lsa → yangi kod bilan qayta ochish (ulanish yo'q — yo'qotadigan narsa yo'q)."""
         import bio_xizmat as _bx
+        # «Подключить» bosilganda ulanish 1-2 s ga uziladi. O'sha lahzada xizmat qayta ochilsa, analizator
+        # yangi ulanishini yo'qotadi va o'zi qayta ulanmaydi (28.12.2026 10:04) — kamida 60 s kutiladi.
+        if tur != "ulanmagan":
+            self._bio_ulanmagan_dan = None
+        elif getattr(self, "_bio_ulanmagan_dan", None) is None:
+            self._bio_ulanmagan_dan = time.time()
         if time.time() - self._bio_qayta_ochildi < 60:
+            return
+        if tur == "ulanmagan" and time.time() - self._bio_ulanmagan_dan < 60:
             return
         if tur == "ochiq":
             sabab = "LIS xizmati javob bermayapti"
@@ -11982,6 +11991,8 @@ class MonoblokApp:
 
         def ish():
             try:
+                if tur == "ulanmagan" and (_bx.holat_oqi() or {}).get("connected"):
+                    return                              # shu orada ulanib qoldi — uzilmasin
                 if tur == "ulanmagan" or _bx.ishlayaptimi():
                     ok, msg = _bx.qayta_ishga_tushir()
                 else:
@@ -12006,6 +12017,24 @@ class MonoblokApp:
             _ca.ism_ogohlantir(self.root, yangi)
         except Exception as e:
             print(f"[OGOHLANTIRISH] ism ogohlantirishi: {e}")
+
+    def _bio_avto_yuborish_eslat(self, h):
+        """Analizatorda «В реальном времени» o'chib qolgan: natija faqat qo'lda yuborilganda keladi.
+        Yoqilmaguncha har 30 daqiqada eslatiladi."""
+        if not (h and h.get("connected") and h.get("avto_yuborish_ochiq")):
+            self._bio_avto_eslatildi = 0
+            return
+        if time.time() - getattr(self, "_bio_avto_eslatildi", 0) < 1800:
+            return
+        self._bio_avto_eslatildi = time.time()
+        try:
+            from oyna_xabar import toast, SARIQ
+            toast(self.root, "⚠ Bioximiya natijalari o'zi kelmayapti, faqat qo'lda yuborilganda keladi.\n"
+                  "BK-280 da LIS sozlamasini oching: «В реальном времени» katagini yoqing\n"
+                  "(belgi turgan bo'lsa, olib qayta qo'ying) va ulanishni tekshiring.",
+                  davomiylik_ms=20000, fon=SARIQ)
+        except Exception:
+            pass
 
     def _bio_qayta_ulash_eslat(self, h):
         """Har ulanishda bir marta: natijalar ko'paydi / LIS javobi yo'qoldi — to'plamli LIS dan
