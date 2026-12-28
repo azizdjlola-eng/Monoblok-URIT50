@@ -148,8 +148,15 @@ katagi boshqaradi (server IP / port / «Подключить» turgan guruh, cha
 - ulanish uzilgan paytda natija chiqsa «Сервер не подключен!» oynasi chiqadi va u O'CHADI, katakda belgi
   ko'rinib turishi mumkin - belgini olib, qayta qo'yish kerak.
 
-**Yechim (BK-280 kompyuterida):** LIS oynasi -> «В реальном времени» ni yoqing -> ulanishni tekshiring.
-Katak yoqilgunga qadar o'lchangan natijalar bir marta qo'lda yuboriladi.
+**Yechim (BK-280 kompyuterida, 28.12.2026 da jonli tasdiqlandi) - tartib muhim:**
+1. Partiya tugab, natijalar qo'lda yuborilgach, **analizatorning o'z dasturini** to'liq yopib oching
+   (bizning Natija dasturini emas).
+2. LIS oynasida **avval** «В реальном времени» belgisini qo'ying, **keyin** «Подключить» ni bir marta bosing.
+3. Namunalarni qo'yib kuting: birinchi natija so'rovdan ~14-15 daqiqa keyin o'zi keladi.
+
+28.12: qayta ulanish 11:57:40, so'rovlar 11:56, birinchi avtomatik natija 12:11:49. Undan oldin, xodim
+belgi yoniq deganida ham 10:47 dagi partiyadan (26 namuna) hech narsa o'zi kelmagan; dasturni ochmasdan faqat
+«Подключить» ni bosish yordam bermagan. Nega belgi yoniq bo'la turib yubormagani aniqlanmagan.
 
 **Ajratish:** avtomatik xabarda MSH-4 = `BK-200`, qo'lda yuborilganida `BK-280`. 1-24.12 da kuniga 20-172 ta
 avtomatik; oxirgisi 24.12 15:13, 25.12 dan 0 ta.
