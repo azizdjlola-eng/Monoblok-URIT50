@@ -30,7 +30,7 @@ def _hammasi(w):
 
 
 def _tugma(win, matn):
-    return next(c for c in _hammasi(win) if isinstance(c, ttk.Button) and c.cget("text") == matn)
+    return next(c for c in _hammasi(win) if isinstance(c, (tk.Button, ttk.Button)) and c.cget("text") == matn)
 
 
 def _oyna():

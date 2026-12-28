@@ -1039,10 +1039,10 @@ def open_window(parent=None, on_import_callback=None):
             _show_results_local()
 
         btn_frame = ttk.Frame(frame)
-        btn_frame.grid(row=3, column=0, columnspan=2, pady=15)
+        btn_frame.grid(row=3, column=0, columnspan=2, pady=15, sticky="ew")
         tk.Button(btn_frame, text="Saqlash", command=_do_save,
                   bg="#28a745", fg="white", font=("Arial", 10, "bold"),
-                  padx=20, pady=3).pack(side=tk.LEFT, padx=10)
+                  padx=20, pady=3).pack(side=tk.RIGHT, padx=10)
         tk.Button(btn_frame, text="Bekor qilish", command=edit_win.destroy,
                   font=("Arial", 10), padx=20, pady=3).pack(side=tk.LEFT, padx=10)
 

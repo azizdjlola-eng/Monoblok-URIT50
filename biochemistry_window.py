@@ -973,7 +973,8 @@ def open_window(parent=None, on_import_callback=None):
             sel = ptree.selection()
             if sel:
                 ptree.item(sel[0], values=(pinfo.get('time',''), sid, pinfo.get('name',''), pinfo.get('_display_num','')))
-        ttk.Button(frame, text="Saqlash", command=_do_save).grid(row=2, column=1, sticky=tk.E, pady=8)
+        tk.Button(frame, text="Saqlash", command=_do_save, bg="#28a745", fg="white",
+                  font=("Arial", 10, "bold"), padx=16, pady=3, cursor="hand2").grid(row=2, column=1, sticky=tk.E, pady=8)
 
     def _save_to_txt():
         sid, pinfo = _get_selected_patient()
@@ -1152,7 +1153,8 @@ def open_window(parent=None, on_import_callback=None):
 
         bb = ttk.Frame(dlg)
         bb.pack(fill=tk.X, padx=12, pady=10)
-        ttk.Button(bb, text="Saqlash", command=_save).pack(side=tk.RIGHT, padx=4)
+        tk.Button(bb, text="Saqlash", command=_save, bg="#28a745", fg="white",
+                  font=("Arial", 10, "bold"), padx=16, pady=3, cursor="hand2").pack(side=tk.RIGHT, padx=4)
         ttk.Button(bb, text="Bekor", command=dlg.destroy).pack(side=tk.RIGHT, padx=4)
 
     tk.Button(lc, text="\U0001f501 Qayta o'lchov", command=open_retest_dialog,

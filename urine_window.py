@@ -622,8 +622,9 @@ def open_window(parent=None, on_import_callback=None):
             window.focus_force()
 
         btn_frame = ttk.Frame(dlg)
-        btn_frame.grid(row=1, column=0, columnspan=2, pady=10)
-        ttk.Button(btn_frame, text="Saqlash", command=_apply).pack(side=tk.LEFT, padx=8)
+        btn_frame.grid(row=1, column=0, columnspan=2, pady=10, sticky="ew")
+        tk.Button(btn_frame, text="Saqlash", command=_apply, bg="#28a745", fg="white",
+                  font=("Arial", 10, "bold"), padx=16, pady=3, cursor="hand2").pack(side=tk.RIGHT, padx=8)
         ttk.Button(btn_frame, text="Bekor", command=dlg.destroy).pack(side=tk.LEFT, padx=8)
 
     def _save_to_txt():

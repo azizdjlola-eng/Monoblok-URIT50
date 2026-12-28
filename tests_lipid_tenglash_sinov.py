@@ -117,7 +117,7 @@ def oyna(data):
     s.show_template_based_dialog(1, "LIPID SPEKTRI", s.current_tests[0],
                                  copy.deepcopy(m._LIPID_ZAXIRA_SHABLON))
     d = [c for c in root.winfo_children() if isinstance(c, tk.Toplevel)][-1]
-    return s, d, next(b for b in tugmalar(d) if "SAQLASH" in b.cget("text"))
+    return s, d, next(b for b in tugmalar(d) if "Saqlash" in b.cget("text"))
 
 
 with mock.patch.object(rv, "_play_sound", lambda c: None):

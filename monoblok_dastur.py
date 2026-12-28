@@ -8826,6 +8826,14 @@ def _format_olchash_text(mn, mx):
     return f"{float(mn):g}-{float(mx):g}"
 
 
+# Alohida ochiladigan oynalardagi asosiy tugmalar bir xil ko'rinadi: «Saqlash» yashil,
+# «Bekor» qizil (egasi, 2026-12-27: «Saqlash» tez ko'zga tashlansin)
+SAQLA_USLUB = dict(bg="#28a745", fg="white", activebackground="#218838", activeforeground="white",
+                   font=("Arial", 11, "bold"), width=15, pady=5, cursor="hand2")
+BEKOR_USLUB = dict(bg="#dc3545", fg="white", activebackground="#c82333", activeforeground="white",
+                   font=("Arial", 11), width=12, pady=5, cursor="hand2")
+
+
 class TahlilKiritishOynasi:
     def __init__(self, root, tahlil_nomi=None, on_saved=None):
         """tahlil_nomi berilsa — «normani o'zgartirish» rejimi (asosiy oynada Norma
@@ -9406,14 +9414,14 @@ class TahlilKiritishOynasi:
         button_frame.pack(side=tk.BOTTOM, fill=tk.X, before=self._shakl_tashqi)
         
         # Tugma nomlari oddiy (ilgari «[SAQLASH] Saqlash (CREATE/UPDATE)» — kesilib qolardi)
-        ttk.Button(button_frame, text="💾 Saqlash", command=self.save_or_update, width=14).pack(side=tk.LEFT, padx=5)
+        tk.Button(button_frame, text="💾 Saqlash", command=self.save_or_update, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=5)
         if getattr(self, "_tahrir_nomi", None):
             ttk.Button(button_frame, text="Yopish", command=self.root.destroy, width=10).pack(side=tk.LEFT, padx=5)
             ttk.Button(button_frame, text="🗑 Normani o'chirish", command=self.delete_tahlil,
-                       width=20).pack(side=tk.RIGHT, padx=5)
+                       width=20).pack(side=tk.LEFT, padx=5)
         else:
-            ttk.Button(button_frame, text="🗑 O'chirish", command=self.delete_tahlil, width=13).pack(side=tk.LEFT, padx=5)
             ttk.Button(button_frame, text="↻ Ro'yxatni yangilash", command=self.refresh_tahlillar_list, width=20).pack(side=tk.LEFT, padx=5)
+            ttk.Button(button_frame, text="🗑 O'chirish", command=self.delete_tahlil, width=13).pack(side=tk.LEFT, padx=5)
             ttk.Button(button_frame, text="✖ Tozalash", command=self.tozalash, width=12).pack(side=tk.LEFT, padx=5)
     
     def open_birliklar_oynasi(self):
@@ -16372,7 +16380,7 @@ Sana: {_sana_fmt}"""
         
         tk.Button(btn_f, text="✓ Saqlash", command=saqlash,
                  bg="#28a745", fg="white", font=("Arial", 10, "bold"),
-                 width=12, pady=4).pack(side=tk.LEFT, padx=5)
+                 width=12, pady=4).pack(side=tk.RIGHT, padx=5)
         tk.Button(btn_f, text="✗ Bekor qilish", command=dialog.destroy,
                  bg="#dc3545", fg="white", font=("Arial", 10),
                  width=14, pady=4).pack(side=tk.LEFT, padx=5)
@@ -17373,13 +17381,17 @@ Sana: {_sana_fmt}"""
             return ('qondan_mazok',)
         return ()
 
-    def _norma_tugma(self, ota, dialog, tahlil_nomi, yangila, **pack):
+    def _norma_tugma(self, ota, dialog, tahlil_nomi, yangila):
         """Natija oynasidagi «✏ Normani o'zgartirish» tugmasi. yangila() — saqlangach
-        oynadagi normalar yangilanadi (yozib turilgan natijalar joyida qoladi)."""
+        oynadagi normalar yangilanadi (yozib turilgan natijalar joyida qoladi).
+
+        Tugmalar tartibi (egasi, 2026-12-27): ✏ Norma | Bekor | ... | Saqlash — ko'p
+        bosiladigan «Saqlash» o'ng chetda, kam ishlatiladigan norma chap chetda."""
         b = tk.Button(ota, text="✏ Normani o'zgartirish", font=("Arial", 10), cursor="hand2",
                       bg="#1F5FA8", fg="white", padx=8, pady=5,
                       command=lambda: self.open_norma_tahrir(tahlil_nomi, dialog, yangila))
-        b.pack(**(pack or {"side": "right", "padx": 20}))
+        chapdagi = [w for w in ota.pack_slaves() if w.pack_info()["side"] == "left"]
+        b.pack(side="left", padx=(15, 8), **({"before": chapdagi[0]} if chapdagi else {}))
         return b
 
     @staticmethod
@@ -17576,10 +17588,8 @@ Sana: {_sana_fmt}"""
                 popup.destroy()
                 self.refresh_tests_display()  # Jadval yangilash
         
-        ttk.Button(buttons_frame, text="Saqlash", 
-                  command=save_and_close, width=15).pack(side="left", padx=5)
-        ttk.Button(buttons_frame, text="Bekor qilish", 
-                  command=popup.destroy, width=15).pack(side="left", padx=5)
+        tk.Button(buttons_frame, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(side="right", padx=5)
+        tk.Button(buttons_frame, text="Bekor qilish", command=popup.destroy, **BEKOR_USLUB).pack(side="left", padx=5)
     
     def show_blood_group_form(self, popup, order_id, test_data):
         """Qon guruhi test uchun forma"""
@@ -17701,10 +17711,8 @@ Sana: {_sana_fmt}"""
                     popup.destroy()
                     self.refresh_tests_display()
         
-        ttk.Button(buttons_frame, text="Saqlash", 
-                  command=save_and_close, width=15).pack(side="left", padx=5)
-        ttk.Button(buttons_frame, text="Bekor qilish", 
-                  command=popup.destroy, width=15).pack(side="left", padx=5)
+        tk.Button(buttons_frame, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(side="right", padx=5)
+        tk.Button(buttons_frame, text="Bekor qilish", command=popup.destroy, **BEKOR_USLUB).pack(side="left", padx=5)
     
     def show_numeric_form(self, popup, order_id, test_data):
         """Oddiy raqamli test uchun forma"""
@@ -17789,10 +17797,8 @@ Sana: {_sana_fmt}"""
                 popup.destroy()
                 self.refresh_tests_display()
         
-        ttk.Button(buttons_frame, text="Saqlash", 
-                  command=save_and_close, width=15).pack(side="left", padx=5)
-        ttk.Button(buttons_frame, text="Bekor qilish", 
-                  command=popup.destroy, width=15).pack(side="left", padx=5)
+        tk.Button(buttons_frame, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(side="right", padx=5)
+        tk.Button(buttons_frame, text="Bekor qilish", command=popup.destroy, **BEKOR_USLUB).pack(side="left", padx=5)
     
     def save_test_result(self, order_id, test_name, result_data, test_type):
         """Natijani database ga saqlash - mustaqil connection bilan"""
@@ -21429,7 +21435,7 @@ Sana: {_sana_fmt}"""
                 dialog.destroy()
                 self.status_var.set(f"[OK] Natija saqlandi: {test_name}")
 
-        ttk.Button(dialog, text="[SAQLASH] Saqlash", command=save_and_close).pack(pady=10)
+        tk.Button(dialog, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(pady=10)
         result_entry.bind("<Return>", lambda e: save_and_close())
 
     def show_blood_group_dialog(self, test_id, test_name, test_data):
@@ -21561,10 +21567,13 @@ Sana: {_sana_fmt}"""
         
         # Tugmalar
         btn_frame = ttk.Frame(main_container)
-        btn_frame.pack(pady=30)
+        # Pastga qotirilgan: ilgari oynaga sig'may, «Saqlash» umuman ko'rinmasdi (2026-12-27)
+        btn_frame.pack(side="bottom", fill="x", pady=(15, 0), before=title_label)
+        dialog.update_idletasks()
+        dialog.geometry(f"600x{max(400, main_container.winfo_reqheight())}")
         
-        ttk.Button(btn_frame, text="[SAQLASH] Saqlash", command=save_and_close, width=20).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="[XATO] Bekor qilish", command=dialog.destroy, width=20).pack(side=tk.LEFT, padx=10)
+        tk.Button(btn_frame, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=10)
+        tk.Button(btn_frame, text="Bekor qilish", command=dialog.destroy, **BEKOR_USLUB).pack(side=tk.LEFT, padx=10)
         
         # Dialog fokusini o'rnatish
         dialog.focus_set()
@@ -22472,7 +22481,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor",
                   command=lambda: [rcanv.unbind_all("<MouseWheel>"), dialog.destroy()],
                   bg="#dc3545", fg="white", font=("Arial", 11),
@@ -22632,11 +22641,11 @@ Sana: {_sana_fmt}"""
         save_btn = tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
                   width=15, pady=5, takefocus=False)
-        save_btn.pack(side="left", padx=20)
+        save_btn.pack(side="right", padx=20)
 
         tk.Button(btn_frame, text="Bekor", command=bekor,
                   bg="#dc3545", fg="white", font=("Arial", 11),
-                  width=12, pady=5, takefocus=False).pack(side="left", padx=5)
+                  width=12, pady=5, takefocus=False).pack(side="left", padx=20)
 
         # Enter tugmasi
         dialog.bind('<Return>', lambda e: saqlash())
@@ -22837,10 +22846,10 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
-                  width=12, pady=5).pack(side="left")
+                  width=12, pady=5).pack(side="left", padx=20)
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -22931,7 +22940,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -23023,7 +23032,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -23237,7 +23246,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -23380,7 +23389,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -23461,7 +23470,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -23605,10 +23614,10 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
-                  width=12, pady=5).pack(side="left")
+                  width=12, pady=5).pack(side="left", padx=20)
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -23850,11 +23859,11 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="\u2714 Saqlash (Enter)", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=16, pady=5).pack(side="left", padx=20)
+                  width=16, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor (Esc)", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=14, pady=5).pack(side="left")
-        self._norma_tugma(btn_frame, dialog, test_name, _normani_qoy, side="right", padx=12)
+        self._norma_tugma(btn_frame, dialog, test_name, _normani_qoy)
 
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
@@ -23948,10 +23957,10 @@ Sana: {_sana_fmt}"""
         btn = tk.Frame(dialog, pady=10)
         btn.pack(fill="x")
         tk.Button(btn, text="\u2714 Saqlash (Enter)", command=saqlash, bg="#28a745", fg="white",
-                  font=("Arial", 11, "bold"), width=16, pady=5).pack(side="left", padx=(15, 8))
+                  font=("Arial", 11, "bold"), width=16, pady=5).pack(side="right", padx=(8, 15))
         tk.Button(btn, text="Bekor (Esc)", command=dialog.destroy, bg="#dc3545", fg="white",
                   font=("Arial", 11), width=11, pady=5).pack(side="left")
-        self._norma_tugma(btn, dialog, test_name, _normani_qoy, side="right", padx=15)
+        self._norma_tugma(btn, dialog, test_name, _normani_qoy)
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
         dialog.grab_set()
@@ -24247,7 +24256,7 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
                   width=12, pady=5).pack(side="left")
@@ -24391,10 +24400,10 @@ Sana: {_sana_fmt}"""
 
         tk.Button(btn_frame, text="Saqlash", command=saqlash,
                   bg="#28a745", fg="white", font=("Arial", 11, "bold"),
-                  width=15, pady=5).pack(side="left", padx=20)
+                  width=15, pady=5).pack(side="right", padx=20)
         tk.Button(btn_frame, text="Bekor", command=dialog.destroy,
                   bg="#dc3545", fg="white", font=("Arial", 11),
-                  width=12, pady=5).pack(side="left")
+                  width=12, pady=5).pack(side="left", padx=20)
         dialog.bind('<Return>', lambda e: saqlash())
         dialog.bind('<Escape>', lambda e: dialog.destroy())
 
@@ -24854,13 +24863,15 @@ Sana: {_sana_fmt}"""
             self.status_var.set(f"[OK] Natija saqlandi: {test_name}{_teng_izoh}")
         
         # Tugmalar
-        btn_frame = ttk.Frame(main_container)
-        btn_frame.pack(pady=20)
+        # Pastga qotirilgan (aylantiriladigan qismdan tashqarida): lipid kabi uzun panelda
+        # «Saqlash» ni pastga tushib qidirish kerak emas (2026-12-27)
+        btn_frame = ttk.Frame(dialog, padding=(10, 10))
+        btn_frame.pack(side="bottom", fill="x", before=outer_frame)
         
-        ttk.Button(btn_frame, text="[SAQLASH] Saqlash", command=save_and_close, width=20).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="[XATO] Bekor qilish", command=dialog.destroy, width=20).pack(side=tk.LEFT, padx=10)
+        tk.Button(btn_frame, text="Saqlash", command=save_and_close, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=10)
+        tk.Button(btn_frame, text="Bekor qilish", command=dialog.destroy, **BEKOR_USLUB).pack(side=tk.LEFT, padx=10)
         if not _is_hav:          # Gepatit A — doim «Manfiy (-)»
-            self._norma_tugma(btn_frame, dialog, _norma_nomi, _normani_qoy, side=tk.LEFT, padx=10)
+            self._norma_tugma(btn_frame, dialog, _norma_nomi, _normani_qoy)
 
         dialog.focus_set()
     
@@ -24987,8 +24998,8 @@ Sana: {_sana_fmt}"""
             self.status_var.set(f"Shablon natijasi saqlandi: {test_name}")
         
         ttk.Button(btn_frame, text="Shablonni ochish", command=open_template, width=25).pack(side=tk.LEFT, padx=5)
-        ttk.Button(btn_frame, text="Saqlash", command=save_template_result, width=25).pack(side=tk.LEFT, padx=5)
-        ttk.Button(btn_frame, text="Bekor qilish", command=dialog.destroy, width=25).pack(side=tk.LEFT, padx=5)
+        tk.Button(btn_frame, text="Saqlash", command=save_template_result, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=5)
+        tk.Button(btn_frame, text="Bekor qilish", command=dialog.destroy, **BEKOR_USLUB).pack(side=tk.LEFT, padx=5)
         
         dialog.focus_set()
     
@@ -25846,7 +25857,7 @@ Sana: {_sana_fmt}"""
             ttk.Button(btns, text="Qo'shish / Yangilash", command=_apply_row).pack(side=tk.LEFT, padx=4)
             ttk.Button(btns, text="O'chirish", command=_delete_row).pack(side=tk.LEFT, padx=4)
             ttk.Button(btns, text="Avtomatik taxmin (nom bo'yicha)", command=_auto_guess).pack(side=tk.LEFT, padx=4)
-            ttk.Button(btns, text="💾 Saqlash", command=_save_map).pack(side=tk.RIGHT, padx=4)
+            tk.Button(btns, text="💾 Saqlash", command=_save_map, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=4)
 
         def open_bio_worklist_channels():
             """Qaysi bioximik tahlil LIS so'roviga (DSR worklist) qo'shilsin.
@@ -25927,7 +25938,7 @@ Sana: {_sana_fmt}"""
             ttk.Button(b, text="Hech biri", command=lambda: _set_all(False)).pack(side=tk.LEFT, padx=3)
             ttk.Button(b, text="Standart (analizator ishlatganlari)",
                        command=_reset_default).pack(side=tk.LEFT, padx=3)
-            ttk.Button(b, text="\U0001F4BE Saqlash", command=_save_channels).pack(side=tk.RIGHT, padx=3)
+            tk.Button(b, text="\U0001F4BE Saqlash", command=_save_channels, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=3)
 
         def test_bio_query():
             """LIS tomonini sinash: o'zimizning listenerga QRY^Q02 yuborib, javobni ko'rsatamiz.
@@ -27550,8 +27561,8 @@ Sana: {_sana_fmt}"""
             except Exception as e:
                 messagebox.showerror("Xatolik", str(e))
 
-        ttk.Button(btn_frame, text="✔ Saqlash", command=save_settings, width=20).pack(side=tk.LEFT, padx=10)
-        ttk.Button(btn_frame, text="✘ Bekor qilish", command=_on_dialog_destroy, width=20).pack(side=tk.LEFT, padx=10)
+        tk.Button(btn_frame, text="✔ Saqlash", command=save_settings, **SAQLA_USLUB).pack(side=tk.RIGHT, padx=10)
+        tk.Button(btn_frame, text="Bekor qilish", command=_on_dialog_destroy, **BEKOR_USLUB).pack(side=tk.LEFT, padx=10)
         dialog.protocol("WM_DELETE_WINDOW", _on_dialog_destroy)
         dialog.focus_set()
     

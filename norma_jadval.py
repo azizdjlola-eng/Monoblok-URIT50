@@ -641,7 +641,8 @@ def ochish_oyna(parent, norma_text, sarlavha="Norma", birlik="", namunalar=None)
         natija["matn"] = matnga(rows)
         win.destroy()
 
-    ttk.Button(past, text="💾 Saqlash", command=_saqla).pack(side=tk.RIGHT)
+    tk.Button(past, text="💾 Saqlash", command=_saqla, bg="#28a745", fg="white",
+              font=("Arial", 10, "bold"), padx=16, pady=3, cursor="hand2").pack(side=tk.RIGHT)
     ttk.Button(past, text="Bekor", command=win.destroy).pack(side=tk.RIGHT, padx=6)
 
     _hammasini_qoy(norma_text or "")
