@@ -130,7 +130,7 @@ def _masshtab():
         return 0
 
 
-def _jurnalga(win, w, h, nw, nh, W, H):
+def _jurnalga(win, w, h, nw, nh, W, H, sabab="ekranga sig'madi va qisildi"):
     try:
         nom = str(win.title() or win.winfo_class())
     except Exception:
@@ -141,7 +141,7 @@ def _jurnalga(win, w, h, nw, nh, W, H):
     try:
         import xizmat_jurnali
         m = _masshtab()
-        xizmat_jurnali.log(f"[EKRAN] Oyna ekranga sig'madi va qisildi: «{nom}» {w}x{h} → "
+        xizmat_jurnali.log(f"[EKRAN] Oyna {sabab}: «{nom}» {w}x{h} → "
                            f"{nw}x{nh}; ish maydoni {W}x{H}"
                            + (f", masshtab {m}%" if m else ""))
     except Exception:
@@ -197,6 +197,163 @@ def sigdir(win):
         return False
 
 
+# ───────────────── kesilgan tugmalar: oyna mazmuniga yetmasa (29.12.2026) ─────────────────
+# «Server aloqa sozlamalari» 600x690 qat'iy edi; «Zaxira» tabi qo'shilgach mazmun 750 px
+# bo'ldi — pastdagi Saqlash/Bekor yarim kesilib ko'rindi, KATTA monitorda ham. Shunday
+# qat'iy o'lchamli oynalar 200+ ta: ochilganda tugmasi kesilgan bo'lsa oyna o'zi kattalashadi.
+_TUGMA = ("Button", "TButton")
+
+
+def _bolalar(w):
+    for b in w.winfo_children():
+        if b.winfo_class() in ("Toplevel", "Menu"):
+            continue
+        yield b
+        yield from _bolalar(b)
+
+
+def kesilgan_tugmalar(win, vidjet=False):
+    """[(matn, "boy" | "en"), ...] — oynada to'liq ko'rinmayotgan tugmalar. Aylanadigan
+    joy (Canvas) ichidagilar hisoblanmaydi — ularga aylantirib yetiladi.
+    vidjet=True — uchinchi bo'lib tugmaning o'zi ham qaytadi."""
+    out = []
+    try:
+        hammasi = list(_bolalar(win))
+    except Exception:
+        return out
+    for w in hammasi:
+        try:
+            if w.winfo_class() not in _TUGMA or w.winfo_manager() not in ("pack", "grid"):
+                continue
+            zanjir, a = [], w
+            while a is not win and a is not None:
+                a = a.master
+                zanjir.append(a)
+            if any(z.winfo_class() in ("Canvas", "Text") for z in zanjir):
+                continue
+            matn = str(w.cget("text")).strip()[:30] or "?"
+            if not w.winfo_ismapped():
+                # ota-onasi ko'rinib turib o'ziga joy tegmagan (pack) — butunlay kesilgan
+                a = w
+                while a.master is not win and not a.master.winfo_ismapped():
+                    a = a.master
+                if a.winfo_manager() == "pack" and a.master.winfo_ismapped() \
+                        and a.master.winfo_class() != "TNotebook":
+                    out.append((matn, "boy"))
+                continue
+            y2, x2 = w.winfo_rooty() + w.winfo_height(), w.winfo_rootx() + w.winfo_width()
+            if w.winfo_height() < w.winfo_reqheight() - 2 or \
+                    any(y2 > z.winfo_rooty() + z.winfo_height() + 1 for z in zanjir):
+                out.append((matn, "boy"))
+            elif any(x2 > z.winfo_rootx() + z.winfo_width() + 1 for z in zanjir):
+                out.append((matn, "en"))
+        except Exception:
+            continue
+        finally:
+            if vidjet and out and len(out[-1]) == 2:
+                out[-1] += (w,)
+    return out
+
+
+def kengaytir(win):
+    """Tugmasi kesilgan oynani mazmun so'ragan o'lchamgacha (ish maydonidan oshirmay)
+    kattalashtiradi. Hech narsa kesilmagan bo'lsa tegmaydi. True — kattalashdi."""
+    try:
+        if not win.winfo_exists() or not win.winfo_ismapped() or win.state() != "normal" \
+                or win.overrideredirect():
+            return False
+        win.update_idletasks()
+        kes = kesilgan_tugmalar(win)
+        if not kes:
+            return False
+        w, h = win.winfo_width(), win.winfo_height()
+        x0, y0, W, H = monitor_maydoni(win)
+        ust = win.winfo_rooty() - win.winfo_y()
+        yon = win.winfo_rootx() - win.winfo_x()
+        ust = ust if 0 < ust < 100 else 32
+        yon = yon if 0 <= yon < 20 else 8
+        nw, nh = w, h
+        if any(t == "boy" for _m, t in kes):
+            nh = max(h, min(win.winfo_reqheight(), H - ust - yon))
+        if any(t == "en" for _m, t in kes):
+            nw = max(w, min(win.winfo_reqwidth(), W - 2 * yon))
+        if (nw, nh) == (w, h):
+            return False
+        # markazi joyida qolsin, lekin ekrandan chiqmasin
+        x = min(max(win.winfo_x() - (nw - w) // 2, x0), x0 + W - nw - 2 * yon)
+        y = min(max(win.winfo_y() - (nh - h) // 2, y0), y0 + H - nh - ust - yon)
+        win.geometry(f"{nw}x{nh}+{x}+{y}")
+        _jurnalga(win, w, h, nw, nh, W, H, "tugmasi kesilgan edi, kattalashtirildi")
+        return True
+    except Exception:
+        return False
+
+
+def tugmani_pastga(win):
+    """Oyna kattalasha olmaydi (yoyilgan yoki ekran kichik), tugma hali ham kesilgan: tugmalar
+    qatori ro'yxatdan OLDIN joy oladi (side="bottom") — ro'yxat qisqaradi, tugma to'liq qoladi.
+    pack oxirgi qatorga qolgan-qutgan joyni beradi, ko'rinish tartibi o'zgarmaydi."""
+    surildi = False
+    try:
+        if not win.winfo_exists() or not win.winfo_ismapped() or win.overrideredirect():
+            return False
+        kes = kesilgan_tugmalar(win, vidjet=True)
+        for w in [k[2] for k in kes if k[1] == "boy"]:
+            a = w
+            while a is not win:
+                ota = a.master
+                if a.winfo_manager() == "pack":
+                    qator = [(s, s.pack_info()) for s in ota.pack_slaves()]
+                    kengayuvchi = [i for i, (_s, p) in enumerate(qator)
+                                   if int(p["expand"]) and p["side"] == "top"]
+                    joyi = [s for s, _p in qator].index(a)
+                    if kengayuvchi and joyi > kengayuvchi[-1]:
+                        oldin = qator[kengayuvchi[0]][0]
+                        for s, p in reversed(qator[kengayuvchi[-1] + 1:]):
+                            if p["side"] == "top":
+                                s.pack_configure(side="bottom", before=oldin)
+                                surildi = True
+                        break
+                a = ota
+        if surildi:
+            win.update_idletasks()
+    except Exception:
+        pass
+    return surildi
+
+
+def _ochilganda(win):
+    """Oyna birinchi ko'ringanda: ekranga sig'dirish, keyin kesilgan tugmani ochish. Mazmuni
+    keyinroq to'ladigan oynalar uchun yana ikki marta qaraladi; foydalanuvchi oynani o'zi
+    o'zgartirgan bo'lsa — tegilmaydi."""
+    sigdir(win)
+    try:
+        if getattr(win, "_oyna_kengaytirildi", False):
+            return                      # qayta ochilish (yig'ib-yoyish) — o'lcham egasiniki
+        win._oyna_kengaytirildi = True
+        kengaytir(win)
+        tugmani_pastga(win)
+        holat = {}
+
+        def _esla():
+            holat["o"] = (win.winfo_width(), win.winfo_height())
+
+        def _yana():
+            try:
+                if holat.get("o") != (win.winfo_width(), win.winfo_height()):
+                    return
+                if kengaytir(win):
+                    win.after(100, _esla)
+                tugmani_pastga(win)
+            except Exception:
+                pass
+        win.after(150, _esla)
+        win.after(700, _yana)
+        win.after(2000, _yana)
+    except Exception:
+        pass
+
+
 _KUTILMOQDA = set()      # Configure tekshiruvi rejalashtirilgan oynalar (takror chaqirmaslik)
 
 
@@ -226,7 +383,7 @@ def _bogla(interp):
     def _map(e):
         try:
             w = _vidjet(e)
-            w.after(30, lambda: sigdir(w))
+            w.after(30, lambda: _ochilganda(w))
         except Exception:
             pass
 
