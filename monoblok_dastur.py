@@ -11004,6 +11004,8 @@ class MonoblokApp:
         
         # Dastur yopilganda
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+        self._yopilyapti = False
+        self.root.after(60000, self._urit_qorovul)
     
     def check_db_on_startup(self):
         """Dastur ishga tushganda MySQL server ulanishini tekshirish (faqat bir marta)"""
@@ -12536,8 +12538,30 @@ class MonoblokApp:
 
         _refresh()
 
+    def _urit_qorovul(self):
+        """Har daqiqada: siydik xizmati o'chib qolgan bo'lsa qayta yoqiladi.
+        29.12.2026 da xizmat o'chib, natijalar 2,5 soat kelmagan va hech kim bilmagan."""
+        if self._yopilyapti:
+            return
+        p = self.urit_process
+        if p is not None and p.poll() is not None:
+            def ish():
+                if self._yopilyapti or self.verify_urit50_running():
+                    return
+                import logging
+                logging.getLogger("jurnal").warning(
+                    "Siydik xizmati o'chib qolgan (kod %s) — qayta yoqilyapti", p.returncode)
+                self.start_urit50_service()
+            threading.Thread(target=ish, daemon=True).start()
+        self.root.after(60000, self._urit_qorovul)
+
     def on_closing(self):
         """Dastur yopilganda"""
+        self._yopilyapti = True
+        try:
+            self.root.withdraw()     # qayta ochilgan nusxa yopilayotgan oynani «ochiq» deb bilmasin
+        except Exception:
+            pass
         # «Ochiqman» belgisini ENG AVVAL olib tashlaymiz. Aks holda u yana bir
         # necha soniya yangi turadi va registratsiyadagi «Natija chiqarish»
         # yopiq dasturni ochiq deb hech narsa ochmas edi (2026-12-03).
@@ -12576,20 +12600,27 @@ class MonoblokApp:
             except Exception as e:
                 print(f"[OGOHLANTIRISH] BK-280 LIS server to'xtatishda xato: {e}")
         
-        # URIT-50 jarayonini to'xtatish
-        if self.urit_process:
+        # Faqat O'ZIMIZNING siydik xizmatini to'xtatamiz (/T — EXE da bola jarayoni ham bor).
+        # Ilgari hammasi o'chirilardi: ikkinchi ochiq Natija xizmatsiz qolardi (29.12.2026).
+        # Yetim qolganlarini keyingi ochilish tozalaydi (start_urit50_service).
+        if self.urit_process and self.urit_process.poll() is None:
             try:
-                self.urit_process.terminate()
+                subprocess.run(['taskkill', '/PID', str(self.urit_process.pid), '/T', '/F'],
+                               capture_output=True, timeout=10,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
                 self.urit_process.wait(timeout=5)
-            except:
+            except Exception:
                 try:
                     self.urit_process.kill()
-                except:
+                except Exception:
                     pass
-        
-        # Barcha URIT-50 jarayonlarini to'xtatish
-        self.stop_existing_urit50_processes()
-        
+
+        try:
+            import bitta_nusxa
+            bitta_nusxa.qoyib_yubor()
+        except Exception:
+            pass
+
         # Dasturni yopish
         self.root.destroy()
     
@@ -29825,6 +29856,13 @@ def _after_oqimga_xavfsiz(root):
 
 
 def main():
+    try:
+        import bitta_nusxa
+        if not bitta_nusxa.ochsa_boladimi():
+            print("[OK] Natija allaqachon ochiq - oynasi oldinga chiqarildi")
+            return
+    except ImportError:
+        pass
     try:
         print("=" * 60)
         print("Monoblok Dastur ishga tushmoqda...")
