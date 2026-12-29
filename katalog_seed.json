@@ -1609,5 +1609,14 @@
   "turi": "test",
   "soha": "stomatologiya",
   "aktiv": 0
+ },
+ {
+  "id": 220,
+  "nomi": "Glikirlangan gemoglobin (HbA1c)",
+  "narxi": 70000,
+  "sample": "GEM",
+  "turi": "test",
+  "soha": "lab",
+  "aktiv": 1
  }
 ]

@@ -731,6 +731,19 @@
   "max_val_f": null
  },
  {
+  "guruh": "GEM",
+  "tahlil_nomi": "Glikirlangan gemoglobin (HbA1c)",
+  "norma": "4.0-5.9",
+  "birlik": "%",
+  "type": "numeric",
+  "min_val": null,
+  "max_val": null,
+  "min_val_m": null,
+  "max_val_m": null,
+  "min_val_f": null,
+  "max_val_f": null
+ },
+ {
   "guruh": "TEST",
   "tahlil_nomi": "Glomerulyar filtratsiya tezligi (GFR)",
   "norma": ">90",
